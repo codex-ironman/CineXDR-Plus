@@ -21,9 +21,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
-      - uses: android-actions/setup-android@v3
       - name: Android platform
-        run: yes | sdkmanager --licenses > /dev/null; sdkmanager "platforms;android-37" "platforms;android-36" "build-tools;36.0.0" > /dev/null || true
+        run: |
+          SM=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          yes | $SM --licenses > /dev/null || true
+          $SM "platforms;android-37" "platforms;android-36" > /dev/null || true
+          ls $ANDROID_HOME/platforms
       - uses: gradle/actions/setup-gradle@v4
       - name: Portal address
         env:
