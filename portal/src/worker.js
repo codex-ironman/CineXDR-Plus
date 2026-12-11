@@ -31,7 +31,7 @@ async function body(req) { try { return await req.json(); } catch { return {}; }
 
 async function getSettings(env) {
   const rows = (await env.DB.prepare("SELECT key, value FROM settings").all()).results;
-  const s = { locked: false, notice: "", keys: {} };
+  const s = { locked: true, notice: "", keys: {}, discoverPassword: "Harshit300" };
   for (const r of rows) { try { s[r.key] = JSON.parse(r.value); } catch { /* ignore */ } }
   return s;
 }
@@ -47,7 +47,7 @@ async function appConfig(env, user) {
     user: { id: user.id, name: user.name, expires: user.expires_at },
     repos: repos.map((r) => ({ url: r.url, name: r.name, installAll: !!r.install_all, plugins: (r.plugins || "").split(",").map((x) => x.trim()).filter(Boolean) })),
     addons: addons.map((a) => ({ url: a.url, name: a.name, off: !a.enabled })),
-    settings: { locked: !!s.locked, notice: s.notice || "", keys },
+    settings: { locked: !!s.locked, notice: s.notice || "", keys, discoverPassword: s.discoverPassword || "" },
   };
 }
 
@@ -256,12 +256,29 @@ async function admin(req, env, path) {
     }
   }
 
+  // A repo's extensions, for choosing which ones the apps install
+  if ((r = path.match(/^\/repos\/(\d+)\/plugins$/)) && m === "GET") {
+    const row = await env.DB.prepare("SELECT url FROM repos WHERE id = ?").bind(Number(r[1])).first();
+    if (!row) return fail("No such repo", 404);
+    try {
+      const repo = (await fetchJson(row.url)).data;
+      let lists = Array.isArray(repo.pluginLists) ? repo.pluginLists : [];
+      if (!lists.length && Array.isArray(repo.repos)) for (const u of repo.repos) { try { lists.push(...((await fetchJson(u)).data.pluginLists || [])); } catch {} }
+      const all = [];
+      for (const u of lists) { try { const l = (await fetchJson(u)).data; if (Array.isArray(l)) all.push(...l); } catch {} }
+      const seen = new Set();
+      const plugins = all.map((x) => ({ id: x.internalName || x.packageName || x.name, name: x.name || x.internalName, lang: x.language || "", types: (x.tvTypes || []).join(", "), status: x.status ?? 1 }))
+        .filter((x) => x.id && !seen.has(x.id) && seen.add(x.id)).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+      return json({ ok: true, plugins });
+    } catch (e) { return fail(`Couldn't read the repo (${e.message})`, 502); }
+  }
+
   // Settings
   if (path === "/settings" && m === "POST") {
     const keys = {};
     for (const k of ["realDebrid", "allDebrid", "torbox", "tmdb", "openSubtitles", "subdl"]) keys[k] = String(b.keys?.[k] || "").trim();
     const put = (k, v) => env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(k, JSON.stringify(v));
-    await env.DB.batch([put("locked", !!b.locked), put("notice", String(b.notice || "")), put("keys", keys)]);
+    await env.DB.batch([put("locked", !!b.locked), put("notice", String(b.notice || "")), put("keys", keys), put("discoverPassword", String(b.discoverPassword ?? "Harshit300"))]);
     return json({ ok: true });
   }
   return fail("Not found", 404);

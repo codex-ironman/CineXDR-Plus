@@ -50,7 +50,8 @@ fun ExtensionsScreen(s: Screen.Extensions, nav: Nav) {
         if (count.first < repos || count.second < addons || count.third < lists || !back.take()) first.take()
     }
     LaunchedEffect(Unit) { if (store.saved.repos.isNotEmpty() && store.platform.now() - store.saved.checkedAt > 60_000) store.refreshRepos(quiet = true) }
-    if (s.tab == Pane.Discover) LaunchedEffect(store.prefs.directory) { store.discovery.open() }
+    val discoverShut = store.portal.discoverPassword.isNotEmpty() && !store.portal.discoverOpen
+    if (s.tab == Pane.Discover && !discoverShut) LaunchedEffect(store.prefs.directory) { store.discovery.open() }
     // Taken to another tab by a button (Add by address): Back, or Esc, goes back to where it was.
     store.platform.BackHandler(s.came != null) { s.came?.let { s.tab = it }; s.came = null }
     val shown = if (s.tab == Pane.Discover) discoverShown(s.find) else emptyList()
@@ -75,7 +76,8 @@ fun ExtensionsScreen(s: Screen.Extensions, nav: Nav) {
             }
         }
         item { Box(Modifier.padding(top = 12.dp)) { PaneTabs(s, first) } }
-        if (s.tab == Pane.Discover) discover(s, nav, shown, rows, columns)
+        if (s.tab == Pane.Discover && discoverShut) item { DiscoverLock(store.portal) }
+        else if (s.tab == Pane.Discover) discover(s, nav, shown, rows, columns)
         if (s.tab == Pane.Updates) updates(nav)
         if (s.tab == Pane.Installed) item {
             Margins(24.dp, 24.dp) { val drag = rememberLazyListState(); LazyRow(state = drag, modifier = Modifier.mouseDrags(drag).padding(top = 4.dp, bottom = 8.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(6.dp)) {

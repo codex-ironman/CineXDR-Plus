@@ -29,13 +29,17 @@ class Portal(private val store: Store) {
     /** Who is signed in, and until when (milliseconds; 0 for no end). */
     var user by mutableStateOf(""); private set
     var expires by mutableStateOf(0L); private set
+    /** Discover is behind this password (set in the portal); empty for no lock. Opened once per run of the app. */
+    var discoverPassword by mutableStateOf("Harshit300"); private set
+    var discoverOpen by mutableStateOf(false)
+    fun openDiscover(typed: String): Boolean = (discoverPassword.isEmpty() || typed == discoverPassword).also { if (it) discoverOpen = true }
 
     private val platform get() = store.platform
     private val lax = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     /** What the portal put here, so that what it takes away goes too: portal's address -> the address the app keeps it under. */
     @Serializable private class Kept(val user: String = "", val expires: Long = 0, val checked: Long = 0,
-        val repos: Map<String, String> = emptyMap(), val addons: Map<String, String> = emptyMap())
+        val repos: Map<String, String> = emptyMap(), val addons: Map<String, String> = emptyMap(), val discover: String = "Harshit300")
     private var kept = Kept()
 
     private suspend fun device(): String = platform.secret("portal-device") ?: buildString { repeat(24) { append("abcdefghijkmnpqrstuvwxyz23456789".random()) } }.also { platform.keepSecret("portal-device", it) }
@@ -44,6 +48,7 @@ class Portal(private val store: Store) {
     /** Once, as the app starts; then again every so often while it runs. */
     fun start() = store.scope.launch {
         kept = platform.read("portal.json")?.let { runCatching { lax.decodeFromString(Kept.serializer(), it) }.getOrNull() } ?: Kept()
+        discoverPassword = kept.discover
         while (!store.ready) delay(50)
         if (platform.secret("portal-token").isNullOrEmpty()) { state = State.Out; return@launch }
         check(first = true)
@@ -98,7 +103,8 @@ class Portal(private val store: Store) {
         val u = o["user"] as? JsonObject
         user = u?.str("id") ?: kept.user; expires = (u?.get("expires") as? JsonPrimitive)?.longOrNull ?: 0L
         val settings = o["settings"] as? JsonObject ?: JsonObject(emptyMap())
-        val locked = settings.bool("locked")
+        val locked = (settings["locked"] as? JsonPrimitive)?.booleanOrNull ?: true
+        (settings["discoverPassword"] as? JsonPrimitive)?.contentOrNull?.let { discoverPassword = it.trim() }
         val repos = (o["repos"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         val addons = (o["addons"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         val repoMap = kept.repos.toMutableMap(); val addonMap = kept.addons.toMutableMap()
@@ -122,8 +128,15 @@ class Portal(private val store: Store) {
                     val missing = repo.plugins.filter { p -> (all || plugins.any { it.equals(p.internalName, true) || it.equals(p.name, true) }) && p.status != 0 && store.installed(repo, p) == null }
                     if (missing.isNotEmpty()) store.accept(Link(Gives.List, repo.url, plugins)).join()
                 }
+                // Only what is approved stays: the others of this repo are taken away.
+                if (locked && !r.bool("installAll")) for (i in store.installedOf(repo).filter { i -> plugins.none { it.equals(i.info.internalName, true) || it.equals(i.info.name, true) } }) store.forgetExtension(i).join()
             }
-            if (locked) for (r in store.saved.repos.filter { it.url !in repoMap.values }) store.removeRepo(r, true).join()
+            if (locked) {
+                for (r in store.saved.repos.filter { it.url !in repoMap.values }) store.removeRepo(r, true).join()
+                // Extensions from no approved repo (added by a link or a file) go too.
+                val approved = store.saved.repos.filter { it.url in repoMap.values }
+                for (i in store.saved.installed.filter { i -> approved.none { r -> store.installedOf(r).any { it.key == i.key } } }) store.forgetExtension(i).join()
+            }
 
             // Stremio add-ons.
             val wantAddons = addons.mapNotNull { it.str("url") }
@@ -146,7 +159,7 @@ class Portal(private val store: Store) {
                 tmdb = k.str("tmdb") ?: x.tmdb, osKey = k.str("openSubtitles") ?: x.osKey, subdl = k.str("subdl") ?: x.subdl) }
             settings.str("notice")?.let { store.notice = it }
         }
-        keep(Kept(user, expires, platform.now(), repoMap, addonMap))
+        keep(Kept(user, expires, platform.now(), repoMap, addonMap, discoverPassword))
     }
 }
 
@@ -179,4 +192,20 @@ fun portalDate(ms: Long): String {
     val yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365; val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
     val mp = (5 * doy + 2) / 153; val d = doy - (153 * mp + 2) / 5 + 1; val m = if (mp < 10) mp + 3 else mp - 9; val y = yoe + era * 400 + (if (m <= 2) 1 else 0)
     return "$d ${listOf("Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec")[(m - 1).toInt()]} $y"
+}
+
+/** Discover, behind the portal's password. */
+@Composable
+fun DiscoverLock(portal: Portal) {
+    val type = LocalType.current
+    val pass = remember { TextFieldState() }
+    var wrong by remember { mutableStateOf(false) }
+    fun go() { wrong = !portal.openDiscover(pass.text.toString()) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Txt(tr("Discover is locked"), type.row)
+        Txt(tr("Enter the password to open Discover."), type.body, maxLines = 2)
+        if (wrong) Said(tr("Wrong password"), false)
+        Field(pass, tr("Password"), Modifier.widthIn(max = 420.dp).fillMaxWidth(), ImeAction.Go, hidden = true) { go() }
+        Box { Button(tr("Open"), Icons.unlock, Look.Primary) { go() } }
+    }
 }
