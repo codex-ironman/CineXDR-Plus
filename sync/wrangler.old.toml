@@ -1,0 +1,13 @@
+# The old address (skystream-sync.airroom.workers.dev), for StreamLah apps from before the move: the same code and
+# database as streamlah-sync, without its daily clean-up (that one does it). Retire it once those apps are gone.
+name = "skystream-sync"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "skystream-sync"
+database_id = "9d022a25-5121-41a3-a835-3d5efbf8a5d9"
+
+[triggers]
+crons = []

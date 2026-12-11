@@ -1,0 +1,13 @@
+# StreamLah's sync (worker.js, schema.sql): deployed as streamlah-sync, the address in the apps.
+# npx wrangler deploy here; the old address, for apps from before: npx wrangler deploy -c wrangler.old.toml (same code, same database).
+name = "streamlah-sync"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "skystream-sync"
+database_id = "9d022a25-5121-41a3-a835-3d5efbf8a5d9"
+
+[triggers]
+crons = ["23 3 * * *"]  # daily clean-up of syncs unused for 6 months

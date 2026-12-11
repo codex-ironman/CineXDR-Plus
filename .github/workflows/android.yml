@@ -1,0 +1,57 @@
+name: Build CineXDR+ APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["portal/**", "**.md"]
+  workflow_dispatch:
+    inputs:
+      portal_url:
+        description: "Portal address (https://cinexdr-portal.<you>.workers.dev). Empty = repo variable PORTAL_URL"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: android-actions/setup-android@v3
+      - name: Android platform
+        run: yes | sdkmanager --licenses > /dev/null; sdkmanager "platforms;android-37" "platforms;android-36" "build-tools;36.0.0" > /dev/null || true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Portal address
+        env:
+          PORTAL: ${{ github.event.inputs.portal_url || vars.PORTAL_URL }}
+        run: |
+          if [ -n "$PORTAL" ]; then sed -i "s#const val PORTAL_URL = \".*\"#const val PORTAL_URL = \"${PORTAL%/}\"#" shared/src/commonMain/kotlin/AppVersion.kt; fi
+          grep PORTAL_URL shared/src/commonMain/kotlin/AppVersion.kt
+      - name: Signing (only if KEYSTORE_B64 and KEYSTORE_PASSWORD secrets are set)
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/cinexdr.jks"
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=cinexdr\nkeyPassword=%s\n' "$RUNNER_TEMP/cinexdr.jks" "$KS_PASS" "$KS_PASS" > keystore.properties
+          else echo "No signing secrets: debug-signed APK"; fi
+      - name: Build
+        run: ./gradlew :androidApp:assembleRelease --no-daemon --stacktrace -Pkotlin.incremental=false -Dorg.gradle.jvmargs=-Xmx10g
+      - name: Collect
+        run: |
+          mkdir out
+          V=$(grep -o 'APP_VERSION = "[^"]*"' shared/src/commonMain/kotlin/AppVersion.kt | cut -d'"' -f2)
+          for f in androidApp/build/outputs/apk/release/*.apk; do a=$(basename $f .apk | sed 's/androidApp-//; s/-release//'); cp "$f" "out/CineXDR-$a-v$V.apk"; done
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: CineXDR-apk, path: out/*.apk }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: CineXDR+ build ${{ github.run_number }}
+          files: out/*.apk

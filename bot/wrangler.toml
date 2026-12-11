@@ -1,0 +1,21 @@
+# StreamLah Assistant: announces StreamLah releases in the Telegram group and on Discord.
+# Secrets (never in this file): STREAMLAH_BOT_TOKEN, STREAMLAH_DISCORD_WEBHOOK, ADMIN_TOKEN.
+name = "streamlah-assistant"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[[kv_namespaces]]
+binding = "STATE"
+id = "67c0bd3c749f4a17b7abc2388343c73c"
+
+# The party server (streamlah-party, on this account), to see that a room is open: workers.dev can't be fetched from here.
+[[services]]
+binding = "PARTY"
+service = "streamlah-party"
+
+[triggers]
+crons = ["*/20 * * * *"]  # new StreamLah releases
+
+[vars]
+STREAMLAH_DISCORD_BUGS = "1576878707237453824"  # #bug-reports, which Discord's release post points at, and /issues reads
+# STREAMLAH_DISCORD_PARTY: the watch party channel's id, where POST /party posts; unset, the bot finds a channel called "watch party" itself (party.js)

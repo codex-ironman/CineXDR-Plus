@@ -1,0 +1,11 @@
+# StreamLah's watch party (worker.js, room.js): deployed as streamlah-party, the address in the apps. npx wrangler deploy here.
+# Its rooms are skystream-party's (the old address, wrangler.old.toml), so that apps from before the move and after are in
+# the same rooms. When the old one is retired: rooms of this worker's own (a PartyRoom class with its migration here).
+name = "streamlah-party"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "PartyRoom"
+script_name = "skystream-party"

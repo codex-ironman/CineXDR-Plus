@@ -1,0 +1,14 @@
+name = "cinexdr-portal"
+main = "src/worker.js"
+compatibility_date = "2025-06-01"
+
+# Create the database once:  npx wrangler d1 create cinexdr
+# then paste its database_id below.
+[[d1_databases]]
+binding = "DB"
+database_name = "cinexdr"
+database_id = "PASTE-YOUR-D1-DATABASE-ID"
+
+# Secrets (set with: npx wrangler secret put NAME)
+#   ADMIN_ID        admin login ID
+#   ADMIN_PASSWORD  admin password

@@ -1,0 +1,9 @@
+HSPLcom/cinexdr/**->**(**)**
+HSPLandroidx/compose/**->**(**)**
+HSPLandroidx/collection/**->**(**)**
+HSPLcoil3/**->**(**)**
+HSPLkotlinx/coroutines/**->**(**)**
+HSPLkotlin/**->**(**)**
+Lcom/cinexdr/**;
+Landroidx/compose/**;
+Lcoil3/**;

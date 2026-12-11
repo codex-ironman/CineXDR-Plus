@@ -1,0 +1,6 @@
+{
+  "name": "CineXDR examples",
+  "music": [
+    { "id": "archive", "name": "Internet Archive", "url": "archive.js", "version": 1, "lang": "en", "icon": "https://archive.org/images/glogo.jpg", "about": "Live concerts, 78s and netlabels, free to play and keep" }
+  ]
+}

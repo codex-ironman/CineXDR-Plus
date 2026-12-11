@@ -1,0 +1,7 @@
+<!-- Made by brand/make.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="20.208" android:translateY="20.208" android:scaleX="0.06600" android:scaleY="0.06600">
+    <path android:fillColor="#FFFFFF" android:pathData="M226.0,288.8 Q226.0,171.0 329.5,227.3 L738.0,449.5 Q851.0,511.0 738.0,572.5 L329.5,794.7 Q226.0,851.0 226.0,733.2 Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M737.0,172 h46 v67.0 h67.0 v46 h-67.0 v67.0 h-46 v-67.0 h-67.0 v-46 h67.0 Z"/>
+    </group>
+</vector>

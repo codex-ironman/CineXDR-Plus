@@ -1,0 +1,3 @@
+headers = mpv/client.h mpv/render.h mpv/render_gl.h
+headerFilter = mpv/**
+package = com.streamlah.mpv

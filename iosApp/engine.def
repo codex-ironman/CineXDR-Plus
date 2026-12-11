@@ -1,0 +1,3 @@
+headers = Engine.h
+headerFilter = Engine.h
+package = com.streamlah.engine

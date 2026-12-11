@@ -1,0 +1,6 @@
+eu/kanade/tachiyomi/**, tachiyomi/** and mihon/** are from Mihon (https://github.com/mihonapp/mihon),
+Copyright 2015 Javier Tomás and the Mihon Open Source Project, under the Apache License 2.0,
+changed to stand without the rest of Mihon.
+eu/kanade/tachiyomi/animesource/** and eu/kanade/tachiyomi/torrentutils/** are from Aniyomi (https://github.com/aniyomiorg/aniyomi)
+and its extensions-lib, Copyright the Aniyomi Open Source Project, under the Apache License 2.0, changed likewise
+(TorrentUtils reads a torrent itself, without Aniyomi's torrent server). The rest of this module is CineXDR+'s (GPL-3.0).

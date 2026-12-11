@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.cinexdr.app</string>
+<key>CFBundleName</key><string>CineXDR+</string>
+<key>CFBundleDisplayName</key><string>CineXDR+</string>
+<key>CFBundleExecutable</key><string>CineXDR+</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleLocalizations</key><array><string>en</string><string>ar</string><string>de</string><string>es</string><string>fil</string><string>fr</string><string>hi</string><string>id</string><string>ja</string><string>ko</string><string>ms</string><string>pt</string><string>ru</string><string>ta</string><string>th</string><string>vi</string><string>zh-Hans</string><string>zh-Hant</string></array>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSRequiresIPhoneOS</key><true/>
+<key>MinimumOSVersion</key><string>16.0</string>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+<key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
+<key>UILaunchScreen</key><dict><key>UIColorName</key><string>Launch</string></dict>
+<key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+<key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+<key>CADisableMinimumFrameDurationOnPhone</key><true/>
+<key>UIBackgroundModes</key><array><string>audio</string></array>
+<key>NSLocalNetworkUsageDescription</key><string>CineXDR+ plays your videos from a media server or NAS on this network.</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>CineXDR+</string><key>CFBundleURLSchemes</key><array><string>streamlah</string><string>cloudstreamrepo</string><string>stremio</string><string>nuvio</string></array></dict></array>
+</dict></plist>
