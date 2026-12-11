@@ -1,0 +1,20 @@
+name: Make signing key (run once)
+
+on: workflow_dispatch
+
+jobs:
+  key:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - name: Make key
+        run: |
+          mkdir out
+          P=$(head -c 32 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 24)
+          keytool -genkeypair -keystore out/cinexdr.jks -alias cinexdr -keyalg RSA -keysize 2048 -validity 10000 -storepass "$P" -keypass "$P" -dname "CN=CineXDR, O=CineXDR" > /dev/null 2>&1
+          base64 -w0 out/cinexdr.jks > out/KEYSTORE_B64.txt
+          printf '%s' "$P" > out/KEYSTORE_PASSWORD.txt
+          printf 'Put KEYSTORE_B64.txt and KEYSTORE_PASSWORD.txt into repo secrets of the same names.\nKeep cinexdr.jks and the password safe: every update must be signed with them.\n' > out/README.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: CineXDR-signing-key, path: out/, retention-days: 1 }
