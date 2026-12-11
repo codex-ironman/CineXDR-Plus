@@ -64,6 +64,18 @@ fun SettingsScreen(nav: Nav) {
                 }
             }
         }
+        group(tr("Update")) {
+            row { e: End ->
+                val u = store.selfUpdate; val r = u.found
+                SettingLine(Icons.info, Ink.pandan, tr("App version"), e, APP_VERSION, if (u.part >= 0f) tr("Downloading the update") + "  ${(u.part * 100).toInt()}%" else if (u.checking) tr("Checking for updates") else u.said ?: tr("Check for updates"), on = r != null, arrow = false) {
+                    if (r != null && u.part < 0f) nav.sheet = updateSheet(store, r) else if (!u.checking && u.part < 0f) scope.launch { u.check()?.let { nav.sheet = updateSheet(store, it) } }
+                }
+            }
+            row { e: End -> val r = store.selfUpdate.found; SettingLine(Icons.download, Hue.green, if (r != null) tr("Install {1}", r.version) else tr("Check for updates now"), e, note = if (r != null) tr("A new version is ready") else tr("New versions come from the CineXDR+ portal"), arrow = false) {
+                val u = store.selfUpdate
+                if (r != null) nav.sheet = updateSheet(store, r) else if (!u.checking && u.part < 0f) scope.launch { u.check()?.let { nav.sheet = updateSheet(store, it) } }
+            } }
+        }
         group(tr("Profile")) {
             row { e: End ->
                 Row(Modifier.lineOf(e).then(mark("Profile", true)).fillMaxWidth().pressable(18.dp, inside = e.shape) { nav.setting = tr("Profile"); nav.push(Screen.Profiles) }.background(Ink.raised, e.shape).padding(horizontal = 14.dp, vertical = 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
@@ -101,12 +113,6 @@ fun SettingsScreen(nav: Nav) {
             go(Icons.options, Hue.slate, tr("Advanced"), null, tr("Logs and reset")) { Screen.Setting(Part.Advanced) }
         }
         group(tr("About")) {
-            row { e: End ->
-                val u = store.selfUpdate; val r = u.found
-                SettingLine(Icons.info, Ink.pandan, tr("Version"), e, APP_VERSION, if (u.part >= 0f) tr("Downloading the update") + "  ${(u.part * 100).toInt()}%" else if (u.checking) tr("Checking for updates") else u.said ?: tr("Check for updates"), on = r != null, arrow = false) {
-                    if (r != null && u.part < 0f) nav.sheet = updateSheet(store, r) else if (!u.checking && u.part < 0f) scope.launch { u.check()?.let { nav.sheet = updateSheet(store, it) } }
-                }
-            }
             go(Icons.paper, Hue.slate, tr("Licences"), null, tr("Free software under the GPL-3.0. It comes without any sources of its own")) { Screen.Setting(Part.Licences) }
         }
         item { Box(Modifier.fillMaxWidth().padding(top = 28.dp), Alignment.Center) { Logo(34.dp) } }

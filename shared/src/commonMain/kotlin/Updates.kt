@@ -35,9 +35,9 @@ class Updates(private val store: Store, private val platform: Platform, private 
     suspend fun check(): Release? {
         checking = true; said = null
         try {
-            val a = withTimeout(20_000) { platform.send(platform.updatesFrom ?: "https://api.github.com/repos/$APP_REPO/releases?per_page=15", mapOf("Accept" to "application/vnd.github+json", "User-Agent" to "CineXDR/$APP_VERSION"), null) }
+            val a = withTimeout(20_000) { platform.send(platform.updatesFrom ?: "${PORTAL_URL.trimEnd('/')}/api/app/releases", mapOf("Accept" to "application/vnd.github+json", "User-Agent" to "CineXDR/$APP_VERSION"), null) }
             if (a.code == 404) { found = null; said = tr("You have the newest version"); return null }
-            if (a.code !in 200..299) { said = tr("GitHub answered {1}", a.code); return null }
+            if (a.code !in 200..299) { said = tr("The update server answered {1}", a.code); return null }
             val all = json.parseToJsonElement(a.text).jsonArray.map { it.jsonObject }.filter { it["draft"]?.jsonPrimitive?.booleanOrNull != true }
             val best = all.mapNotNull { o -> o["tag_name"]?.jsonPrimitive?.contentOrNull?.removePrefix("v")?.let { it to o } }.filter { newerVersion(it.first, APP_VERSION) }.maxWithOrNull { x, y -> if (newerVersion(x.first, y.first)) 1 else if (newerVersion(y.first, x.first)) -1 else 0 }
             if (best == null) { found = null; said = tr("You have the newest version"); return null }
@@ -47,7 +47,7 @@ class Updates(private val store: Store, private val platform: Platform, private 
             val r = Release(v, o["body"]?.jsonPrimitive?.contentOrNull.orEmpty(), o["html_url"]?.jsonPrimitive?.contentOrNull ?: "https://github.com/$APP_REPO/releases", mine?.let { files[it] })
             found = r; said = tr("CineXDR+ {1} is out", v)
             return r
-        } catch (e: CancellationException) { throw e } catch (_: Throwable) { said = tr("GitHub can't be reached"); return null } finally { checking = false }
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) { said = tr("The update server can't be reached"); return null } finally { checking = false }
     }
 
     /** Downloads it and puts it in place; where that can't be done here, its page. */

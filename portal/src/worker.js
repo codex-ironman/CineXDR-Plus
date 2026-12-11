@@ -267,6 +267,28 @@ async function admin(req, env, path) {
   return fail("Not found", 404);
 }
 
+// ---------- App updates: the private repo's releases, passed on by the portal ----------
+const GH_REPO = "codex-ironman/CineXDR-Plus";
+async function gh(env, path, accept = "application/vnd.github+json") {
+  if (!env.GH_TOKEN) throw new Error("GH_TOKEN not set");
+  return fetch(`https://api.github.com/repos/${GH_REPO}${path}`, { headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept, "user-agent": "CineXDR-Portal" }, redirect: "follow" });
+}
+async function releases(req, env) {
+  const r = await gh(env, "/releases?per_page=15");
+  if (!r.ok) return fail(`GitHub answered ${r.status}`, 502);
+  const base = new URL(req.url).origin;
+  const list = (await r.json()).filter((x) => !x.draft).map((x) => ({
+    tag_name: x.tag_name, body: x.body || "", draft: false, html_url: base + "/",
+    assets: (x.assets || []).map((a) => ({ name: a.name, size: a.size, browser_download_url: `${base}/api/app/download/${a.id}` })),
+  }));
+  return json(list);
+}
+async function download(env, id) {
+  const r = await gh(env, `/releases/assets/${id}`, "application/octet-stream");
+  if (!r.ok) return fail(`GitHub answered ${r.status}`, 502);
+  return new Response(r.body, { headers: { "content-type": "application/vnd.android.package-archive", "content-length": r.headers.get("content-length") || "", "content-disposition": "attachment; filename=CineXDR.apk" } });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -277,6 +299,9 @@ export default {
         const a = await appUser(req, env);
         return a.error || json(await appConfig(env, a.user));
       }
+      if (p === "/api/app/releases" && req.method === "GET") return await releases(req, env);
+      let d;
+      if ((d = p.match(/^\/api\/app\/download\/(\d+)$/)) && req.method === "GET") return await download(env, d[1]);
       if (p === "/admin/login" && req.method === "POST") return await adminLogin(req, env);
       if (p === "/admin/logout" && req.method === "POST") return json({ ok: true }, 200, { "set-cookie": `${COOKIE}=; Path=/; Max-Age=0` });
       if (p.startsWith("/admin/api/")) {

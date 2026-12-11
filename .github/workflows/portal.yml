@@ -33,3 +33,7 @@ jobs:
         run: |
           printf '%s' "$ADMIN_ID" | npx wrangler secret put ADMIN_ID
           printf '%s' "$ADMIN_PASSWORD" | npx wrangler secret put ADMIN_PASSWORD
+      - name: Update token (read-only, for app updates)
+        env:
+          GH_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+        run: if [ -n "$GH_RELEASE_TOKEN" ]; then printf '%s' "$GH_RELEASE_TOKEN" | npx wrangler secret put GH_TOKEN; else echo "GH_RELEASE_TOKEN not set"; fi
