@@ -57,6 +57,8 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -327,7 +329,7 @@ fun PosterCard(t: Title, w: Dp, modifier: Modifier = Modifier, progress: Float? 
     val grown = remember { androidx.compose.animation.core.Animatable(0f) }
     Column(modifier.arrives().width(w)) {
         Box(Modifier.onPlaced { at[0] = it }.graphicsLayer { alpha = if (lifter?.now?.token === at) 0f else 1f }
-            .pointerInput(t.key) { androidx.compose.foundation.gestures.awaitEachGesture { androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false); store.warm(t) } }
+            .pointerInput(t.key) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); store.warm(t) } }
             .focusRequester(back).pressable(onFocus = onFocus, onLong = hold, grows = true, grown = grown, onClick = onClick)) {
             Poster(t, w, w * tall)
             if (prefs.tags) {
