@@ -118,9 +118,22 @@ async function adminLogin(req, env) {
 }
 
 async function fetchJson(url) {
-  const r = await fetch(url, { headers: { "user-agent": "CineXDR-Portal" }, cf: { cacheTtl: 0 } });
+  const r = await fetch(url, { headers: { "user-agent": "CineXDR-Portal" }, redirect: "follow", cf: { cacheTtl: 0 } });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  return r.json();
+  const data = await r.json();
+  // A short code is kept as where it leads, but not a GitHub download signed for minutes only.
+  return { data, url: /release-assets\.githubusercontent|objects\.githubusercontent/.test(r.url) ? url : r.url };
+}
+// What CloudStream accepts for a repo: an address, a cloudstreamrepo:// link, or a short code (cutt.ly; "!code" for py.md).
+function repoCandidates(input) {
+  const t = input.trim();
+  const link = t.match(/^(cloudstreamrepo:\/\/|https?:\/\/cs\.repo\/\??)/i);
+  if (link) { const rest = t.slice(link[0].length); return [/^https?:\/\//i.test(rest) ? rest : "https://" + rest]; }
+  if (/^!?[A-Za-z0-9_-]+$/.test(t)) {
+    const short = (c) => (c.startsWith("!") ? `https://py.md/${c.slice(1)}` : `https://cutt.ly/${c}`);
+    return [...new Set([short(t), short(t.toLowerCase())])];
+  }
+  return [/^https?:\/\//i.test(t) ? t : "https://" + t];
 }
 const addonBase = (u) => u.trim().replace(/^stremio:\/\//i, "https://").replace(/\/manifest\.json$/i, "").replace(/\/+$/, "");
 
@@ -193,20 +206,29 @@ async function admin(req, env, path) {
   for (const table of ["repos", "addons"]) {
     if (path === `/${table}` && m === "POST") {
       let url = String(b.url || "").trim();
-      if (!/^(https?|stremio):\/\//i.test(url)) return fail("Address must start with https://");
+      if (!url) return fail(table === "repos" ? "Enter a repo address or short code" : "Enter the add-on address");
       let name = String(b.name || ""), logo = "";
-      try {
-        if (table === "addons") {
-          url = addonBase(url) + "/manifest.json";
-          const man = await fetchJson(url);
+      if (table === "addons") {
+        if (!/^(https?|stremio):\/\//i.test(url)) return fail("Address must start with https:// or stremio://");
+        url = addonBase(url) + "/manifest.json";
+        try {
+          const man = (await fetchJson(url)).data;
           if (!man.id || !Array.isArray(man.resources)) return fail("That address is not a Stremio add-on");
           name ||= man.name || ""; logo = man.logo || "";
-        } else {
-          const repo = await fetchJson(url);
-          if (!Array.isArray(repo.pluginLists) && !Array.isArray(repo.repos)) return fail("That is not a CloudStream repo (no pluginLists)");
-          name ||= repo.name || "";
+        } catch (e) { if (!b.force) return fail(`Couldn't read it (${e.message}). Tick "add anyway" to add it without checking`); }
+      } else {
+        let found = null, why = "";
+        for (const c of repoCandidates(url)) {
+          try {
+            const got = await fetchJson(c);
+            if (!Array.isArray(got.data.pluginLists) && !Array.isArray(got.data.repos)) { why = "not a CloudStream repo (no pluginLists)"; continue; }
+            found = got; break;
+          } catch (e) { why = e.message; }
         }
-      } catch (e) { if (!b.force) return fail(`Couldn't read it (${e.message}). Tick "add anyway" to add it without checking`); }
+        if (found) { url = found.url; name ||= found.data.name || ""; }
+        else if (!b.force) return fail(`Couldn't read it (${why}). Check the code or address, or tick "add anyway"`);
+        else url = repoCandidates(url)[0];
+      }
       if (await env.DB.prepare(`SELECT 1 FROM ${table} WHERE url = ?`).bind(url).first()) return fail("Already added");
       const sort = ((await env.DB.prepare(`SELECT MAX(sort) AS s FROM ${table}`).first()).s || 0) + 1;
       if (table === "repos") await env.DB.prepare("INSERT INTO repos (url, name, install_all, plugins, enabled, sort, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)").bind(url, name, b.install_all ? 1 : 0, String(b.plugins || ""), sort, now).run();
