@@ -2603,7 +2603,8 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
     // What extensions show by themselves
     private val wordsOfSupport = Regex("buy ?me ?a ?coffee|ko-?fi|patreon|paypal|donat|sponsor|support (us|me|the|this|my)|赞助|贊助|支持|打赏", RegexOption.IGNORE_CASE)
     /** A word about support: when and how often is its extension's own choice. Other notes wait in the extension's menu. */
-    val noteDue get() = platform.notes.entries.firstOrNull { (path, words) -> wordsOfSupport.containsMatchIn(words) && platform.own?.seen?.contains(path) != true }?.key
+    // CineXDR+: extensions' donation notes are never put in front of the user.
+    val noteDue: String? get() = null
     /** CS Asian's card, drawn here. */
     var card by mutableStateOf(false)
     fun showNote(path: String) {
@@ -2614,7 +2615,7 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
         if (ofCsAsian(words)) { own.seen += platform.notes.filter { ofCsAsian(it.value) }.keys; card = true } else platform.showNotes(path)
     }
     /** Where the maker of [repo] takes tips, as its extensions say. */
-    fun tipOf(repo: Repo) = installedOf(repo).firstNotNullOfOrNull { it.tip?.ifEmpty { null } }
+    @Suppress("UNUSED_PARAMETER") fun tipOf(repo: Repo): String? = null
     /** The maker's own card, with whatever it tells; false where there is none to ask for. */
     suspend fun showSupport(repo: Repo): Boolean {
         if (platform.own != null && tipOf(repo)?.let(::ofCsAsian) == true) { card = true; return true }

@@ -617,7 +617,7 @@ private fun gives(o: Offer, mine: Installed?): List<Triple<ImageVector, String, 
     if (mine != null) {
         if (mine.sources.isNotEmpty()) out += Triple(Icons.sources, tr("Sources"), counted(mine.sources.size, "source"))
         if (mine.hasSettings) out += Triple(Icons.settings, tr("Its settings"), tr("It has settings of its own"))
-        if (!mine.tip.isNullOrEmpty()) out += Triple(Icons.coffee, tr("Tips"), tr("Its maker takes tips"))
+        // CineXDR+: no tips shown.
     }
     return out
 }

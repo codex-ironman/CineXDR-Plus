@@ -51,6 +51,8 @@ class Portal(private val store: Store) {
         discoverPassword = kept.discover
         while (!store.ready) delay(50)
         if (platform.secret("portal-token").isNullOrEmpty()) { state = State.Out; return@launch }
+        // Signed in before: the app opens at once, and the account is checked behind it.
+        if (kept.user.isNotEmpty()) { user = kept.user; expires = kept.expires; state = State.In }
         check(first = true)
         while (true) { delay(15 * 60_000L); if (state == State.In) check(first = false) }
     }
@@ -86,7 +88,7 @@ class Portal(private val store: Store) {
         if (a == null || a.code >= 500) {
             // Offline: allowed while the ID's time lasts, for up to three days since it was last checked.
             val ok = (kept.expires == 0L || kept.expires > platform.now()) && platform.now() - kept.checked < 3 * 86_400_000L && kept.user.isNotEmpty()
-            if (ok) { user = kept.user; expires = kept.expires; state = State.In } else if (first) { message = tr("The server didn't answer. Check the internet and try again"); state = State.Out }
+            if (ok) { user = kept.user; expires = kept.expires; state = State.In } else if (first && state != State.In) { message = tr("The server didn't answer. Check the internet and try again"); state = State.Out }
             return
         }
         val o = runCatching { lax.parseToJsonElement(a.text).jsonObject }.getOrNull()
@@ -172,8 +174,7 @@ fun PortalLogin(portal: Portal) {
     if (store.platform.keys) LaunchedEffect(Unit) { first.take() }
     fun go() = portal.login(id.text.toString(), pass.text.toString())
     Box(Modifier.fillMaxSize().ground(), Alignment.Center) {
-        if (portal.state == Portal.State.Checking) Txt(tr("Checking your account…"), type.body)
-        else Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(24.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (portal.state != Portal.State.Checking) Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(24.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Txt("CineXDR+", type.hero)
             Txt(tr("Sign in with the ID and password you were given."), type.body, maxLines = 3)
             portal.message?.let { Said(it, false) }
