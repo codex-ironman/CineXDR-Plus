@@ -863,8 +863,15 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
             val labels = named(real.map { name(it.second) }, what); val ccLabels = named(captions.map { "Closed captions" }, what)
             return real.mapIndexed { n, (id, f, on) -> Track(id, labels[n], f.language, on) } + captions.mapIndexed { n, (id, f, on) -> Track(id, ccLabels[n], f.language, on, true) }
         }
-        subtitleTracks = list(C.TRACK_TYPE_TEXT, tr("Other")) { f -> f.label ?: language(f.language) }
-        audioTracks = list(C.TRACK_TYPE_AUDIO, tr("Audio")) { f -> (f.label ?: language(f.language))?.let { l -> l + when (f.channelCount) { 6 -> "  5.1"; 8 -> "  7.1"; else -> "" } } }
+        // CineXDR+: the language first (Hindi, English…); a file's own title only when it says something, not a site's name.
+        val junk = Regex("""(\.[a-z]{2,5}(\b|$))|www|https?:|t\.me|@|hub|mkv|org""", RegexOption.IGNORE_CASE)
+        fun trackName(f: Format): String? {
+            val lang = language(f.language)
+            val label = f.label?.trim()?.takeUnless { it.isEmpty() || junk.containsMatchIn(it) }
+            return listOfNotNull(lang, label?.takeIf { lang == null || !it.contains(lang, true) }).joinToString(" · ").ifEmpty { null }
+        }
+        subtitleTracks = list(C.TRACK_TYPE_TEXT, tr("Other")) { f -> trackName(f) }
+        audioTracks = list(C.TRACK_TYPE_AUDIO, tr("Audio")) { f -> trackName(f)?.let { l -> l + when (f.channelCount) { 6 -> "  5.1"; 8 -> "  7.1"; else -> "" } } }
         val video = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
         heights = video?.let { g -> (0 until g.length).filter { g.isTrackSupported(it, true) }.map { g.getTrackFormat(it).height }.filter { it > 0 }.distinct().sortedDescending() }.orEmpty().let { if (it.size > 1) it else emptyList() }
     }

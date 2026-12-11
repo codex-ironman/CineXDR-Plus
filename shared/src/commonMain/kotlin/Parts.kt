@@ -327,6 +327,7 @@ fun PosterCard(t: Title, w: Dp, modifier: Modifier = Modifier, progress: Float? 
     val grown = remember { androidx.compose.animation.core.Animatable(0f) }
     Column(modifier.arrives().width(w)) {
         Box(Modifier.onPlaced { at[0] = it }.graphicsLayer { alpha = if (lifter?.now?.token === at) 0f else 1f }
+            .pointerInput(t.key) { androidx.compose.foundation.gestures.awaitEachGesture { androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false); store.warm(t) } }
             .focusRequester(back).pressable(onFocus = onFocus, onLong = hold, grows = true, grown = grown, onClick = onClick)) {
             Poster(t, w, w * tall)
             if (prefs.tags) {

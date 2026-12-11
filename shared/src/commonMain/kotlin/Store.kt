@@ -769,10 +769,15 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
 
     fun known(t: Title) = known[t.key]
 
+    /** Loads under way, shared: a finger's touch starts one ([warm]) and the page that opens waits on the same. */
+    private val loading = HashMap<String, Deferred<Details>>()
+    /** CineXDR+: begun as a title is touched, so its page is ready sooner. */
+    fun warm(t: Title) { if (known[t.key] == null && t.key !in loading) scope.launch { runCatching { details(t) } } }
     suspend fun details(t: Title): Details = known[t.key] ?: try {
-        loadDetails(t).also {
+        val job = loading.getOrPut(t.key) { scope.async { loadDetails(t) } }
+        (try { job.await() } finally { if (loading[t.key] === job && job.isCompleted) loading.remove(t.key) }).also {
             known[t.key] = it
-            if (known.size > 20) known.remove(known.keys.first())
+            if (known.size > 60) known.remove(known.keys.first())
             arriving.remove(t.key)?.complete(it)
         }
     } catch (e: Throwable) { arriving.remove(t.key)?.complete(null); throw e }
