@@ -1,5 +1,5 @@
 {
-  "name": "streamlah-lnreader-env",
+  "name": "cinexdr-lnreader-env",
   "private": true,
   "description": "What LNReader's plugins require, bundled by build.sh into shared/src/commonMain/composeResources/files/lnreader.js",
   "license": "GPL-3.0",

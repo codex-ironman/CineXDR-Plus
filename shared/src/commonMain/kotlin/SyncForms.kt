@@ -80,7 +80,7 @@ fun marksForm(url: String, provider: String, marks: Map<String, Float>, now: Lon
 }.takeIf { it.toString().length < 15_000 }
 fun form(p: Profile): JsonObject = buildJsonObject {
     put("id", p.id); put("name", p.name); put("avatar", p.avatar); p.pin?.let { put("pin", it) }; put("createdAt", p.createdAt); put("updatedAt", p.updatedAt)
-    if (p.room != null && p.accent != null || p.password) put("streamlah", buildJsonObject { p.room?.let { put("room", it.name) }; p.accent?.let { put("accent", it.name) }; if (p.password) put("password", true) })
+    if (p.room != null && p.accent != null || p.password) put("cinexdr", buildJsonObject { p.room?.let { put("room", it.name) }; p.accent?.let { put("accent", it.name) }; if (p.password) put("password", true) })
 }
 
 private fun title(o: JsonObject, names: SourceNames): Title? = names.source(o.text("provider"))?.let { s -> Title(o.text("title") ?: return null, o.text("url") ?: return null, s.id, o.text("posterUrl")?.ifEmpty { null }, null, typeOf(o.text("contentType") ?: o.text("type"))) }
@@ -104,7 +104,7 @@ fun marks(o: JsonObject, names: SourceNames): Pair<String, Map<String, Float>>? 
 }
 /** [old] keeps its colours where the other side says none. */
 fun profile(o: JsonObject, old: Profile?): Profile? {
-    val look = o["streamlah"] as? JsonObject
+    val look = o["cinexdr"] as? JsonObject
     val untouched = o.long("updatedAt") == 1L && o.text("id") == MAIN
     val avatar = o.long("avatar")?.toInt() ?: 0
     return Profile(

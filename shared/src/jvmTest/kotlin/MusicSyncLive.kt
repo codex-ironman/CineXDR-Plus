@@ -13,7 +13,7 @@ import kotlin.test.*
 class MusicSyncLive {
     @Test fun twoDevices() {
         if (System.getenv("SYNC_LIVE") == null) return
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         val dir = File("../docs/music").canonicalFile
         val web = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
         web.createContext("/") { x -> val f = File(dir, x.requestURI.path.trimStart('/')); val b = if (f.isFile) f.readBytes() else ByteArray(0); x.sendResponseHeaders(if (f.isFile) 200 else 404, b.size.toLong().coerceAtLeast(-1)); x.responseBody.use { it.write(b) } }

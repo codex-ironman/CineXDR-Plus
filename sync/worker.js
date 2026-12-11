@@ -1,5 +1,5 @@
-// StreamLah's sync: what a person watches, keeps and chooses, across their devices.
-// Deployed as streamlah-sync (wrangler.toml) and, while apps with the old address are about, as skystream-sync
+// CineXDR's sync: what a person watches, keeps and chooses, across their devices.
+// Deployed as cinexdr-sync (wrangler.toml) and, while apps with the old address are about, as skystream-sync
 // (wrangler.old.toml): the same code and the same database. SkyStream Dev's apps are turned away (notApp).
 //
 // A person's devices share a random sync code. The code is never stored: its
@@ -36,8 +36,8 @@ function codeFrom(request) {
   return CODE_RE.test(code) ? code : null;
 }
 
-/** Which address a device came by: "new" (streamlah-sync) or "old" (skystream-sync), so the old one can go once nobody uses it. */
-export const via = (request) => (new URL(request.url).hostname.startsWith('streamlah-sync') ? 'new' : 'old');
+/** Which address a device came by: "new" (cinexdr-sync) or "old" (skystream-sync), so the old one can go once nobody uses it. */
+export const via = (request) => (new URL(request.url).hostname.startsWith('cinexdr-sync') ? 'new' : 'old');
 
 // The device asking, recorded so every device can list the others, and by which address it came.
 function seen(env, space, request) {
@@ -69,7 +69,7 @@ async function handle(request, env) {
 
   if (path === '/join' || path === '') return joinPage();
 
-  // Skip times marked in the player, sent on to IntroDB with StreamLah's key (skips.js).
+  // Skip times marked in the player, sent on to IntroDB with CineXDR's key (skips.js).
   if (path === '/v1/introdb' && request.method === 'POST') return introDb(request, env);
 
   // Create a space for a new code (the device made the code).
@@ -243,10 +243,10 @@ async function cleanUp(env) {
 
 /**
  * SkyStream Dev, which this served before: its apps are Flutter's, whose requests say "Dart/…" (dart:io) where
- * StreamLah's never do (OkHttp, Apple's). StreamLah sends x-app: streamlah too, from the version that moved here.
+ * CineXDR's never do (OkHttp, Apple's). CineXDR sends x-app: cinexdr too, from the version that moved here.
  */
 export function notApp(request) {
-  if (request.headers.get('x-app') === 'streamlah') return false;
+  if (request.headers.get('x-app') === 'cinexdr') return false;
   return /^Dart\//i.test(request.headers.get('user-agent') || '');
 }
 
@@ -256,7 +256,7 @@ export default {
   },
 
   async fetch(request, env) {
-    if (notApp(request)) return json({ error: 'app', message: 'This sync is StreamLah\'s.' }, 403);
+    if (notApp(request)) return json({ error: 'app', message: 'This sync is CineXDR\'s.' }, 403);
     try {
       return await handle(request, env);
     } catch (e) {

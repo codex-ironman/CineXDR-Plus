@@ -49,6 +49,6 @@ CineXDR isn't made for children under 13 and doesn't knowingly collect anything 
 
 ## Questions
 
-Ask on [Telegram](https://t.me/streamlah) or in [GitHub Issues](https://github.com/codex-ironman/cinexdr/issues). Changes to this policy are made here, in the open.
+Ask on [Telegram](https://t.me/cinexdr) or in [GitHub Issues](https://github.com/codex-ironman/cinexdr/issues). Changes to this policy are made here, in the open.
 
 CineXDR uses Trakt but is not endorsed or certified by Trakt.

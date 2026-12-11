@@ -29,10 +29,10 @@ function db(rows) {
     },
   };
 }
-const ask = (body, ip = "1.2.3.4", app = "streamlah") => new Request("https://x/v1/introdb", { method: "POST", headers: { "x-app": app, "cf-connecting-ip": ip }, body: JSON.stringify(body) });
+const ask = (body, ip = "1.2.3.4", app = "cinexdr") => new Request("https://x/v1/introdb", { method: "POST", headers: { "x-app": app, "cf-connecting-ip": ip }, body: JSON.stringify(body) });
 const ep = { segment_type: "intro", imdb_id: "tt0903747", season: 1, episode: 2, start_sec: 30, end_sec: 95 };
 
-test("sent with StreamLah's key, never the app's word", async () => {
+test("sent with CineXDR's key, never the app's word", async () => {
   const rows = [], sent = [];
   const send = async (url, o) => { sent.push({ url, o }); return new Response('{"ok":true,"submission":{"status":"accepted"}}', { status: 200 }); };
   const r = await introDb(ask(ep), { DB: db(rows), INTRODB_KEY: "idb_secret" }, send);
@@ -55,7 +55,7 @@ test("a few an hour from each address, and all together under IntroDB's limit", 
   assert.equal(all.status, 429); assert.equal((await all.json()).scope, "all");
 });
 
-test("others' apps, a wrong body and StreamLah's key trouble", async () => {
+test("others' apps, a wrong body and CineXDR's key trouble", async () => {
   const never = async () => { throw new Error("sent"); };
   assert.equal((await introDb(ask(ep, "1.1.1.1", "other"), { DB: db([]), INTRODB_KEY: "k" }, never)).status, 403);
   assert.equal((await introDb(ask({ ...ep, end_sec: 31 }), { DB: db([]), INTRODB_KEY: "k" }, never)).status, 400);

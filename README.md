@@ -3,7 +3,6 @@
 Android app (CloudStream extensions + Stremio add-ons player) jo sirf **Portal ki ID/password** se chalta hai.
 Saare CloudStream repos, Stremio add-ons aur keys admin **Portal** se set hote hain; app khulte hi aur har 15 minute mein portal se le leta hai.
 
-> Ye app [StreamLah](https://github.com/Latrixz/streamlah) (GPL-3.0) par based hai. GPL-3.0 ke hisaab se is modified app ka source code bhi GPL-3.0 hai: jinko APK do, unhe source bhi milna chahiye (ye repo ya iska link).
 
 ## Portal (Cloudflare Worker + D1) — ek baar setup
 

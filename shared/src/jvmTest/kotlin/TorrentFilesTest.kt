@@ -90,7 +90,7 @@ class TorrentFileLive {
     @Test fun plays() {
         val file = System.getenv("TORRENT_FILE")?.let(::File) ?: return
         val native = File("../desktopApp/native/macos").canonicalPath
-        System.setProperty("streamlah.native", native)
+        System.setProperty("cinexdr.native", native)
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
         val platform = DesktopPlatform(File("/tmp/tt/data").apply { mkdirs() }, File("/tmp/none"), scope)
         val magnet = magnetOfTorrent(file.readBytes())!!

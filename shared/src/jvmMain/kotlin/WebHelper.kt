@@ -15,8 +15,8 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class WebHelper(private val scope: CoroutineScope, private val data: File) : WebPages {
     private val windows = System.getProperty("os.name").startsWith("Win")
     private val program: File? by lazy {
-        val dir = File(System.getProperty("streamlah.native") ?: System.getProperty("compose.application.resources.dir")?.let { "$it/native" } ?: ".")
-        File(dir, if (windows) "streamlah-web.exe" else "streamlah-web").takeIf { it.exists() }?.also { if (!it.canExecute()) it.setExecutable(true) }
+        val dir = File(System.getProperty("cinexdr.native") ?: System.getProperty("compose.application.resources.dir")?.let { "$it/native" } ?: ".")
+        File(dir, if (windows) "cinexdr-web.exe" else "cinexdr-web").takeIf { it.exists() }?.also { if (!it.canExecute()) it.setExecutable(true) }
     }
     val there get() = program != null
     private val numbers = AtomicInteger(1)

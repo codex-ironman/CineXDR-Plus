@@ -7,11 +7,11 @@ import kotlin.math.abs
 // Watch party: a room on a server says what plays and where it is; each device plays it from its own source and follows.
 // The room is CineXDR+'s own party server, party/ (room.js its rules, worker.js its rooms).
 
-const val PARTY_SERVER = "https://streamlah-party.airroom.workers.dev"
+const val PARTY_SERVER = "https://cinexdr-party.example.workers.dev"
 /** Where the rooms were before they moved (the same rooms, for apps from before): its links are still taken. */
-const val OLD_PARTY_SERVER = "https://skystream-party.airroom.workers.dev"
+const val OLD_PARTY_SERVER = "https://cinexdr-party.example.workers.dev"
 /** CineXDR+ Assistant (bot/): puts a party in the watch party channel of CineXDR+'s Discord. */
-const val ASSISTANT = "https://streamlah-assistant.airroom.workers.dev"
+const val ASSISTANT = "https://cinexdr-assistant.example.workers.dev"
 val reactions = listOf("❤️", "😂", "😮", "😢", "👏", "🔥", "👍", "👀")
 val phrases = listOf("Haha", "Wow!", "Pause please", "Brb", "I'm back", "So good", "Nooo", "I love this")
 const val CHAT_LENGTH = 120

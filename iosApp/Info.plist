@@ -23,5 +23,5 @@
 <key>UIBackgroundModes</key><array><string>audio</string></array>
 <key>NSLocalNetworkUsageDescription</key><string>CineXDR+ plays your videos from a media server or NAS on this network.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
-<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>CineXDR+</string><key>CFBundleURLSchemes</key><array><string>streamlah</string><string>cloudstreamrepo</string><string>stremio</string><string>nuvio</string></array></dict></array>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>CineXDR+</string><key>CFBundleURLSchemes</key><array><string>cinexdr</string><string>cloudstreamrepo</string><string>stremio</string><string>nuvio</string></array></dict></array>
 </dict></plist>

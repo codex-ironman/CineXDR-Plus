@@ -10,7 +10,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
 /** CineXDR+'s sync (sync/). Before it moved it was skystream-sync, on the same database, kept for apps from before. */
-const val SYNC_SERVER = "https://streamlah-sync.airroom.workers.dev"
+const val SYNC_SERVER = "https://cinexdr-sync.example.workers.dev"
 /** How long a code to add a device is shown, counted down. */
 const val OFFER_MS = 180_000L
 
@@ -333,7 +333,7 @@ class Sync(private val store: Store, private val server: String = SYNC_SERVER) {
 
     // Sending and taking
 
-    private fun headers(code: String) = mapOf("x-app" to "streamlah", "authorization" to "Bearer $code", "x-device-id" to state.device, "x-device-name" to enc(nameOf(state.device, platform.deviceName)))
+    private fun headers(code: String) = mapOf("x-app" to "cinexdr", "authorization" to "Bearer $code", "x-device-id" to state.device, "x-device-name" to enc(nameOf(state.device, platform.deviceName)))
     private fun enc(x: String) = x.encodeToByteArray().joinToString("") { b -> val c = b.toInt() and 0xff; if (c < 128 && (c.toChar().isLetterOrDigit() || c.toChar() in "-_.~")) c.toChar().toString() else "%" + c.toString(16).uppercase().padStart(2, '0') }
     private fun dec(x: String): String { val out = ArrayList<Byte>(); var i = 0; while (i < x.length) { val h = if (x[i] == '%' && i + 2 < x.length) x.substring(i + 1, i + 3).toIntOrNull(16) else null; if (h != null) { out += h.toByte(); i += 3 } else { out += x[i].toString().encodeToByteArray().toList(); i++ } }; return out.toByteArray().decodeToString() }
     private suspend fun ask(path: String, code: String, body: String? = null) = withTimeout(20_000) { platform.send(server + path, headers(code), body) }

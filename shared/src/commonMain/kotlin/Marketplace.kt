@@ -20,7 +20,6 @@ import kotlinx.coroutines.sync.withPermit
 object Directory {
     /** CloudStream's community index: recloudstream's list of lists. */
     /** CS Asian, by CineXDR+'s maker: first, as no index names it. */
-    const val CSASIAN = "https://raw.githubusercontent.com/Latrixz/cloudstream-asian/main/repo.json"
     /** Nuvio's own list of scrapers, by its makers (tapframe). */
     const val NUVIO = "https://raw.githubusercontent.com/tapframe/nuvio-providers/main/manifest.json"
     /**
@@ -41,7 +40,7 @@ object Directory {
     /** yuzono's list of Aniyomi's anime extensions: Aniyomi publishes none of its own, so the owner chose this one. */
     const val ANIYOMI = "https://raw.githubusercontent.com/yuzono/anime-repo/repo/index.min.json"
     /** The lists read where the person has chosen no directory of their own. */
-    val usual = listOf(DirList("cloudstream", CSASIAN), DirList("cloudstream", CLOUDSTREAM), DirList("stremio", STREMIO), DirList("stremio", STREMIO_COMMUNITY), DirList("mihon", MIHON), DirList("aniyomi", ANIYOMI), DirList("nuvio", NUVIO), DirList("nuvio", NUVIO_COMMUNITY), DirList("lnreader", NovelParts.LIST))
+    val usual = listOf(DirList("cloudstream", CLOUDSTREAM), DirList("stremio", STREMIO), DirList("stremio", STREMIO_COMMUNITY), DirList("mihon", MIHON), DirList("aniyomi", ANIYOMI), DirList("nuvio", NUVIO), DirList("nuvio", NUVIO_COMMUNITY), DirList("lnreader", NovelParts.LIST))
 
     private val lax = Json { ignoreUnknownKeys = true; isLenient = true }
     private fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.trim()?.ifEmpty { null }
@@ -578,10 +577,6 @@ class Discovery(private val store: Store) {
 class Pick(val eco: Ecosystem, val list: String, val id: String, val why: String)
 /** CineXDR+'s picks: a good one for each thing a newcomer comes for. Those a device can't run, or the lists don't have, are left out. */
 val picks = listOf(
-    Pick(Ecosystem.CloudStream, Directory.CSASIAN, "Kisskh", "Asian dramas the day they air, with subtitles"),
-    Pick(Ecosystem.CloudStream, Directory.CSASIAN, "AniKoto", "Most anime, subbed and dubbed"),
-    Pick(Ecosystem.CloudStream, Directory.CSASIAN, "StreamPlay", "Films and series from many sites at once"),
-    Pick(Ecosystem.CloudStream, Directory.CSASIAN, "LiveTv", "News and sport channels, live"),
     Pick(Ecosystem.Mihon, Directory.MIHON, "eu.kanade.tachiyomi.extension.all.mangadex", "Manga in many languages, free to read"),
     Pick(Ecosystem.LNReader, NovelParts.LIST, "royalroad", "Web novels, free to read"),
 )

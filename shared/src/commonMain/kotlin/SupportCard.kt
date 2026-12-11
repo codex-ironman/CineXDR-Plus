@@ -33,14 +33,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.*
 
-private const val LINK = "buymeacoffee.com/latrixz"
-private const val STATS = "https://csasian-support.airroom.workers.dev/stats"
-private const val PLUGINS = "https://raw.githubusercontent.com/Latrixz/cloudstream-asian/main/plugins.json"
+private const val LINK = ""
+private const val STATS = ""
+private const val PLUGINS = ""
 private val accent = Color(0xFFFF4D57); private val dim = Color(0xFFB9B3E6)
 private val box = Color(0x14FFFFFF); private val line = Color(0x26FFFFFF)
 
 /** Whether a note, or where its maker takes tips, is CS Asian's. */
-fun ofCsAsian(words: String) = "CS ASIAN" in words.uppercase() || LINK in words
+@Suppress("UNUSED_PARAMETER") fun ofCsAsian(words: String) = false
 
 /** CS Asian's own word about support, as its extensions draw it on Android: nothing else here can draw theirs. */
 @Composable

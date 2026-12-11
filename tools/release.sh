@@ -9,36 +9,36 @@ export JAVA_HOME="${JAVA_HOME:-$HOME/Library/Java/JavaVirtualMachines/azul-21.0.
 V=$(sed -n 's/.*APP_VERSION = "\([^"]*\)".*/\1/p' shared/src/commonMain/kotlin/AppVersion.kt)
 OUT="dist/v$V"; mkdir -p "$OUT"
 ONLY="${ONLY:-android mac windows linux iphone}"
-[ -f keystore.properties ] || { echo "keystore.properties missing: Android releases must be signed with the CineXDR key (~/.streamlah)" >&2; exit 1; }
+[ -f keystore.properties ] || { echo "keystore.properties missing: Android releases must be signed with the CineXDR key (~/.cinexdr)" >&2; exit 1; }
 echo "CineXDR $V -> $OUT"
 
 for p in $ONLY; do case $p in
 android)
   ./gradlew --offline -q -Pkotlin.incremental=false :androidApp:assembleRelease
   A=androidApp/build/outputs/apk/release
-  cp $A/androidApp-arm64-v8a-release.apk "$OUT/streamlah-android-arm64-v8a-v$V.apk"
-  cp $A/androidApp-armeabi-v7a-release.apk "$OUT/streamlah-android-armeabi-v7a-v$V.apk" ;;
+  cp $A/androidApp-arm64-v8a-release.apk "$OUT/cinexdr-android-arm64-v8a-v$V.apk"
+  cp $A/androidApp-armeabi-v7a-release.apk "$OUT/cinexdr-android-armeabi-v7a-v$V.apk" ;;
 mac)
   ./gradlew --offline -q -Pkotlin.incremental=false :desktopApp:createDistributable
   T=$(mktemp -d); ditto desktopApp/build/compose/binaries/main/app/CineXDR.app "$T/CineXDR.app"
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${V%%-*}" -c "Set :CFBundleVersion $V" "$T/CineXDR.app/Contents/Info.plist"
   codesign --force --deep -s - "$T/CineXDR.app"
-  (cd "$T" && ditto -c -k --keepParent CineXDR.app "streamlah.zip")
-  mv "$T/streamlah.zip" "$OUT/streamlah-macos-arm64-v$V.zip"
-  sh tools/mac-dmg.sh "$T/CineXDR.app" "$OUT/streamlah-macos-arm64-v$V.dmg"
+  (cd "$T" && ditto -c -k --keepParent CineXDR.app "cinexdr.zip")
+  mv "$T/cinexdr.zip" "$OUT/cinexdr-macos-arm64-v$V.zip"
+  sh tools/mac-dmg.sh "$T/CineXDR.app" "$OUT/cinexdr-macos-arm64-v$V.dmg"
   rm -rf "$T" ;;
 windows)
-  WINJDK=${WINJDK:-$HOME/.streamlah/build/win-jdk} PY=${PY:-$HOME/.streamlah/build/venv/bin/python} sh tools/windows.sh >/dev/null
-  cp desktopApp/build/windows/CineXDR-windows-x64.zip "$OUT/streamlah-windows-x64-v$V.zip"
-  sh tools/windows-setup.sh "$OUT/streamlah-windows-x64-setup-v$V.exe" >/dev/null ;;
+  WINJDK=${WINJDK:-$HOME/.cinexdr/build/win-jdk} PY=${PY:-$HOME/.cinexdr/build/venv/bin/python} sh tools/windows.sh >/dev/null
+  cp desktopApp/build/windows/CineXDR-windows-x64.zip "$OUT/cinexdr-windows-x64-v$V.zip"
+  sh tools/windows-setup.sh "$OUT/cinexdr-windows-x64-setup-v$V.exe" >/dev/null ;;
 linux)
   # Through Docker: tools/linux.sh, which also tries each one on a plain Ubuntu.
-  for a in x64 arm64; do ARCH=$a sh tools/linux.sh "$OUT/streamlah-linux-$a-v$V.AppImage" >/dev/null; done
+  for a in x64 arm64; do ARCH=$a sh tools/linux.sh "$OUT/cinexdr-linux-$a-v$V.AppImage" >/dev/null; done
   # And each as a Flatpak, made from that AppImage (tools/linux-flatpak.sh).
-  for a in x64 arm64; do ARCH=$a sh tools/linux-flatpak.sh "$OUT/streamlah-linux-$a-v$V.AppImage" "$OUT/streamlah-linux-$a-v$V.flatpak" >/dev/null; done ;;
+  for a in x64 arm64; do ARCH=$a sh tools/linux-flatpak.sh "$OUT/cinexdr-linux-$a-v$V.AppImage" "$OUT/cinexdr-linux-$a-v$V.flatpak" >/dev/null; done ;;
 iphone)
   GRADLE=" " sh tools/iphone.sh device >/dev/null
-  cp iosApp/build/device/CineXDR-ios-unsigned.ipa "$OUT/streamlah-ios-unsigned-v$V.ipa" ;;
+  cp iosApp/build/device/CineXDR-ios-unsigned.ipa "$OUT/cinexdr-ios-unsigned-v$V.ipa" ;;
 esac; done
-(cd "$OUT" && shasum -a 256 streamlah-* > SHA256SUMS.txt)
+(cd "$OUT" && shasum -a 256 cinexdr-* > SHA256SUMS.txt)
 ls -la "$OUT"

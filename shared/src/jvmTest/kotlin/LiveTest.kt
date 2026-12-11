@@ -40,7 +40,7 @@ class LiveTest {
     @Test fun byMirror() = runBlocking {
         if (System.getenv("LIVE") == null) return@runBlocking
         val scope = CoroutineScope(Dispatchers.Default); val dir = java.nio.file.Files.createTempDirectory("sl").toFile(); val store = Store(DesktopPlatform(dir, dir, scope), scope); store.start().join()
-        store.setPrefs { it.copy(mirror = true) }; store.addRepo("https://raw.githubusercontent.com/Latrixz/cloudstream-asian/main/repo.json").join(); println("LIVE mirror ${store.notice} ${store.saved.repos.map { it.url }}")
+        store.setPrefs { it.copy(mirror = true) }; store.addRepo("https://raw.githubusercontent.com/codex-ironman/cloudstream-asian/main/repo.json").join(); println("LIVE mirror ${store.notice} ${store.saved.repos.map { it.url }}")
     }
     @Test fun wrongKeys() = runBlocking {
         if (System.getenv("LIVE") == null) return@runBlocking

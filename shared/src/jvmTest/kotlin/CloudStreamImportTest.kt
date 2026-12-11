@@ -18,7 +18,7 @@ class CloudStreamImportTest {
         // Episode ids give season and episode: Frieren S1E5, Queen of Tears E4.
         assertTrue(b.seen.any { it.title == frieren.item.id && it.season == 1 && it.episode == 5 })
         assertTrue(b.seen.any { it.title == queen.item.id && it.season == null && it.episode == 4 })
-        assertEquals(listOf("https://raw.githubusercontent.com/Latrixz/cloudstream-asian/main/repo.json"), b.repos)
+        assertEquals(listOf("https://raw.githubusercontent.com/codex-ironman/cloudstream-asian/main/repo.json"), b.repos)
     }
 
     @Test fun refusesOthers() {

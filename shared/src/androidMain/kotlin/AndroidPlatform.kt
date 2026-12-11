@@ -106,8 +106,8 @@ class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Pla
     // With a key the system keeps and doesn't hand out; where there is none, the app's own folder has to do.
     private fun vault() = runCatching {
         val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey("streamlah", null) as? javax.crypto.SecretKey) ?: javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
-            init(android.security.keystore.KeyGenParameterSpec.Builder("streamlah", android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT).setBlockModes("GCM").setEncryptionPaddings("NoPadding").build())
+        (store.getKey("cinexdr", null) as? javax.crypto.SecretKey) ?: javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
+            init(android.security.keystore.KeyGenParameterSpec.Builder("cinexdr", android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT).setBlockModes("GCM").setEncryptionPaddings("NoPadding").build())
         }.generateKey()
     }.getOrNull()
     override suspend fun secret(name: String) = withContext(Dispatchers.IO) {
@@ -572,7 +572,7 @@ class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Pla
     override val hour get() = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     /** Closed, as Back closes any other app: the next start begins at Home, not where it was left. */
     override fun leave() { activity?.get()?.finish() }
-    override val updatesFrom: String? get() = runCatching { Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.streamlah.updates") as String }.getOrNull()?.ifEmpty { null }
+    override val updatesFrom: String? get() = runCatching { Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.cinexdr.updates") as String }.getOrNull()?.ifEmpty { null }
     /** This device's own chip family: a 32-bit TV takes the 32-bit one. */
     override fun updateFile(names: List<String>): String? {
         val wide = android.os.Build.SUPPORTED_64_BIT_ABIS.contains("arm64-v8a")
@@ -593,7 +593,7 @@ class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Pla
         }
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
-            session.openWrite("streamlah.apk", 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; session.fsync(out) }
+            session.openWrite("cinexdr.apk", 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; session.fsync(out) }
             val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or (if (android.os.Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
             session.commit(android.app.PendingIntent.getBroadcast(context, id, android.content.Intent(context, UpdateResult::class.java), flags).intentSender)
         }

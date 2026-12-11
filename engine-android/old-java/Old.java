@@ -43,7 +43,7 @@ public class Old {
         queue.add("p"); queue.add("z"); queue.add("q");
         out.append(queue.poll()).append('|');
         out.append(Math.floorMod(-7, 3)).append(Integer.hashCode(5)).append(Double.hashCode(1.5)).append(Long.sum(2, 3)).append('|');
-        out.append(Base64.getEncoder().encodeToString("StreamLah?".getBytes())).append(' ');
+        out.append(Base64.getEncoder().encodeToString("CineXDR?".getBytes())).append(' ');
         out.append(new String(Base64.getUrlDecoder().decode("U3RyZWFtTGFoPw"))).append(' ');
         out.append(Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[] {-5, -1})).append('|');
         out.append(String.join("-", "a", "b")).append(Integer.toUnsignedString(-1)).append(Long.divideUnsigned(-1L, 10)).append('|');

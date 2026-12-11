@@ -1681,7 +1681,7 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
                         val body = introDbBody(ids["imdb"]!!, film, e.season, e.number, kind, fromMs, toMs)
                         val own = saved.keys.introDb
                         if (own.isNotEmpty()) platform.send("https://api.introdb.app/submit", mapOf("X-API-Key" to own, "Content-Type" to "application/json"), body, "POST")
-                        else platform.send("$SYNC_SERVER/v1/introdb", mapOf("x-app" to "streamlah", "Content-Type" to "application/json"), body, "POST")
+                        else platform.send("$SYNC_SERVER/v1/introdb", mapOf("x-app" to "cinexdr", "Content-Type" to "application/json"), body, "POST")
                     }
                 }
             } ?: return@withContext tr("This episode has no number to send it by")
@@ -2536,7 +2536,7 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
             }
         } }
     }
-    private val ownCodes = mapOf("csasian" to "https://raw.githubusercontent.com/Latrixz/cloudstream-asian/main/repo.json")
+    private val ownCodes = emptyMap<String, String>()
     private fun host(u: String) = u.substringAfter("://").substringBefore('/')
     // Lists an extension adds (a "mega repository" adds tens at once): one after another, those already here left out.
     private val handed = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED)

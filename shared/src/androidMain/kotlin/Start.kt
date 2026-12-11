@@ -30,7 +30,7 @@ object Shared {
     fun store(context: Context): Store = store ?: run {
         val app = context.applicationContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        Probe.bits = runCatching { Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.streamlah") as String }.getOrNull()?.toIntOrNull() ?: 0
+        Probe.bits = runCatching { Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.cinexdr") as String }.getOrNull()?.toIntOrNull() ?: 0
         platform = AndroidPlatform(app, scope)
         SingletonImageLoader.setSafe {
             // Pictures wait for drawing, not the other way round: few at once, and below it in priority.

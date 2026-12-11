@@ -1,4 +1,4 @@
-// StreamLah's watch party: rooms that keep people's players in step. Deployed as streamlah-party (wrangler.toml), its
+// CineXDR's watch party: rooms that keep people's players in step. Deployed as cinexdr-party (wrangler.toml), its
 // rooms those of skystream-party (wrangler.old.toml), the old address, kept while apps from before the move are about.
 // SkyStream Dev's apps are turned away (apps.js).
 //
@@ -37,7 +37,7 @@ const random = (n) =>
 
 export default {
   async fetch(request, env) {
-    if (notApp(request)) return json({ error: 'app', message: 'These rooms are StreamLah\'s.' }, 403);
+    if (notApp(request)) return json({ error: 'app', message: 'These rooms are CineXDR\'s.' }, 403);
     const path = new URL(request.url).pathname.replace(/\/+$/, '');
     if (path === '/v1/rooms' && request.method === 'POST') {
       const hostKey = random(24);
@@ -246,9 +246,9 @@ export class PartyRoom extends DurableObject {
 function page() {
   return new Response(
     `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>StreamLah watch party</title>
+<title>CineXDR watch party</title>
 <style>body{font:16px system-ui;background:#111;color:#eee;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center}b{font-size:2.4rem;letter-spacing:.3em;display:block;margin:.6em 0}p{max-width:26em;padding:0 1em;color:#bbb}</style>
-<main><h1>Watch party</h1><b id="c"></b><p>In StreamLah, open Settings, then Watch party, and enter this code.</p></main>
+<main><h1>Watch party</h1><b id="c"></b><p>In CineXDR, open Settings, then Watch party, and enter this code.</p></main>
 <script>const c=location.hash.slice(1).toUpperCase();document.getElementById('c').textContent=/^[A-Z0-9]{6}$/.test(c)?c:''</script>`,
     { headers: { 'content-type': 'text/html; charset=utf-8', 'referrer-policy': 'no-referrer' } },
   );

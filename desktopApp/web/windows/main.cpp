@@ -1,4 +1,4 @@
-// StreamLah's pages on Windows: WebView2 in a process of its own, told what to do line by line (JSON) and ending with the app.
+// CineXDR's pages on Windows: WebView2 in a process of its own, told what to do line by line (JSON) and ending with the app.
 #define UNICODE
 #define _UNICODE
 #include <windows.h>
@@ -108,7 +108,7 @@ static bool under(const wstring &u, const wstring &at) { return !at.empty() && u
 static void open(long n) {
   auto p = std::make_shared<Page>(); p->n = n; pages[n] = p;
   // Drawn, so that it runs as a page in view does, but nowhere to be seen.
-  p->window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"StreamLahWeb", L"StreamLah", WS_OVERLAPPEDWINDOW, -20000, -20000, 1000, 760, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+  p->window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"CineXDRWeb", L"CineXDR", WS_OVERLAPPEDWINDOW, -20000, -20000, 1000, 760, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
   SetWindowLongPtrW(p->window, GWLP_USERDATA, (LONG_PTR)p.get());
   ShowWindow(p->window, SW_SHOWNOACTIVATE);
   auto make = [p] {
@@ -221,7 +221,7 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, LPWSTR, int) {
   InitializeCriticalSection(&outLock); mainThread = GetCurrentThreadId();
   MSG first; PeekMessageW(&first, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-  WNDCLASSW c = {}; c.lpfnWndProc = proc; c.hInstance = self; c.lpszClassName = L"StreamLahWeb"; c.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW); c.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1); RegisterClassW(&c);
+  WNDCLASSW c = {}; c.lpfnWndProc = proc; c.hInstance = self; c.lpszClassName = L"CineXDRWeb"; c.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW); c.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1); RegisterClassW(&c);
   int count = 0; LPWSTR *args = CommandLineToArgvW(GetCommandLineW(), &count); wstring data = count > 1 ? args[1] : L"";
   CreateThread(nullptr, 0, reads, nullptr, 0, nullptr);
   wchar_t here[MAX_PATH]; GetModuleFileNameW(nullptr, here, MAX_PATH); PathRemoveFileSpecW(here);

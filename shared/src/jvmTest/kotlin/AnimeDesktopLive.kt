@@ -19,7 +19,7 @@ import kotlin.test.*
 class AnimeDesktopLive {
     @Test fun plays() {
         val ext = System.getenv("ANIME") ?: return
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val dir = File("/tmp/sl-anime").apply { deleteRecursively(); mkdirs() }
         val platform = DesktopPlatform(dir, File("../engine-desktop/lib").canonicalFile, scope); val store = Store(platform, scope)

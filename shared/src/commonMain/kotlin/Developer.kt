@@ -17,8 +17,7 @@ import androidx.compose.ui.unit.dp
 private class Place(val name: String, val icon: ImageVector, val colour: Color, val url: String)
 private val places = listOf(
     Place("Telegram", Icons.telegram, Color(0xFF26A5E4), "https://t.me/m4Aarkz"),
-    Place("Discord", Icons.discord, Color(0xFF5865F2), "https://discord.gg/8nm4Y8nuhu"),
-    Place("GitHub", Icons.github, Color(0xFF24292F), "https://github.com/Latrixz"),
+    Place("GitHub", Icons.github, Color(0xFF24292F), "https://github.com/codex-ironman"),
 )
 
 /** In the browser, or as a code for a phone where there is none. */
@@ -34,7 +33,7 @@ fun BoxScope.DeveloperPanel(nav: Nav) {
     store.platform.BackHandler(nav.link == null) { close() }
     Box(Modifier.fillMaxSize().background(Color(0xB3000000)).clickable(null, null) { close() }.focusProperties { canFocus = false })
     Column(Modifier.align(Alignment.Center).width(360.dp).background(Ink.panel, RoundedCornerShape(26.dp)).padding(26.dp).keepsFocus(), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-        Txt("Latrixz", type.title)
+        Txt("CineXDR+", type.title)
         Txt(tr("Developer of CineXDR+"), type.small)
         Row(Modifier.padding(top = 18.dp, bottom = 14.dp), Arrangement.spacedBy(22.dp)) {
             places.forEachIndexed { i, p ->

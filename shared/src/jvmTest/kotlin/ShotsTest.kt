@@ -27,7 +27,7 @@ class ShotsTest {
         runBlocking(Dispatchers.Main) { store.start().join() }
         // A fresh DATA: Kisskh from CineXDR+'s Asian list, as the README's screens have it.
         if (store.saved.installed.none { it.info.internalName == "Kisskh" }) {
-            runBlocking(Dispatchers.Main) { store.accept(parseLink("cinexdr://install?repo=https%3A%2F%2Fraw.githubusercontent.com%2FLatrixz%2Fcloudstream-asian%2Fmain%2Frepo.json&plugin=Kisskh")!!) }
+            runBlocking(Dispatchers.Main) { store.accept(parseLink("cinexdr://install?repo=https%3A%2F%2Fraw.githubusercontent.com%2Fcodex-ironman%2Fcloudstream-asian%2Fmain%2Frepo.json&plugin=Kisskh")!!) }
             val t = System.currentTimeMillis(); while (store.saved.installed.none { it.info.internalName == "Kisskh" } && System.currentTimeMillis() - t < 60_000) Thread.sleep(200)
         }
         runBlocking(Dispatchers.Main) { store.sources.firstOrNull { it.plugin == "Kisskh" }?.let { store.choose(it) } }

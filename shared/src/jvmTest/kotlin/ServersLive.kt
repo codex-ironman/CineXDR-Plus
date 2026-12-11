@@ -105,7 +105,7 @@ class ServersLive {
     /** Each server's first film, played by mpv as the Mac and Windows apps do: SL_MPV=1 with the servers above. */
     @Test fun mpvPlays() {
         if (env("SL_MPV") == null) return
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         val store = store()
         val got = runBlocking {
             listOfNotNull(

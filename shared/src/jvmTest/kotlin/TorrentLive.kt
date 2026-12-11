@@ -11,7 +11,7 @@ class TorrentLive {
     /** MAGNET=<magnet>: how long this computer's TorrServer takes to make it playable, and how soon a player's first ask is then answered. */
     @Test fun opens() {
         val magnet = System.getenv("MAGNET") ?: return
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         runBlocking {
             val platform = DesktopPlatform(File("/tmp/sltorrent"), File("../engine-desktop/lib").canonicalFile, this)
             val torrents = Torrents(platform, { Keys() }, { true })

@@ -16,13 +16,13 @@ import kotlin.test.*
 class DesktopLive {
     @Test fun plays() {
         val plugin = System.getenv("DESK") ?: return
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val dir = File("/tmp/sldesk")
         val platform = DesktopPlatform(dir, File("../engine-desktop/lib").canonicalFile, scope); val store = Store(platform, scope)
         fun <T> main(f: suspend () -> T) = runBlocking(Dispatchers.Main) { f() }
         main { store.start().join() }
-        if (store.saved.installed.none { it.info.internalName == plugin }) { main { store.accept(parseLink("cinexdr://install?repo=https%3A%2F%2Fraw.githubusercontent.com%2FLatrixz%2Fcloudstream-asian%2Fmain%2Frepo.json&plugin=$plugin")!!) }; val t = System.currentTimeMillis(); while (store.saved.installed.none { it.info.internalName == plugin } && System.currentTimeMillis() - t < 60_000) Thread.sleep(200) }
+        if (store.saved.installed.none { it.info.internalName == plugin }) { main { store.accept(parseLink("cinexdr://install?repo=https%3A%2F%2Fraw.githubusercontent.com%2Fcodex-ironman%2Fcloudstream-asian%2Fmain%2Frepo.json&plugin=$plugin")!!) }; val t = System.currentTimeMillis(); while (store.saved.installed.none { it.info.internalName == plugin } && System.currentTimeMillis() - t < 60_000) Thread.sleep(200) }
         println("DESK installed ${store.saved.installed.map { it.info.internalName }} notice ${store.notice}")
         val src = store.sources.first { s -> store.saved.installed.any { it.info.internalName == plugin && s in it.sources } }
         val t = main { (store.search(src, System.getenv("FIND") ?: "love")?.items ?: error("nothing")).first() }
@@ -56,7 +56,7 @@ class DesktopLive {
     /** PARTYHOST=<file>: plays a KissKH title with a party open, its code and place written to the file; does what PARTYHOST.do says. */
     @Test fun hosts() {
         val out = File(System.getenv("PARTYHOST") ?: return); val todo = File(out.path + ".do"); todo.delete()
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val platform = DesktopPlatform(File("/tmp/sldesk"), File("../engine-desktop/lib").canonicalFile, scope); val store = Store(platform, scope)
         fun <T> main(f: suspend () -> T) = runBlocking(Dispatchers.Main) { f() }
@@ -84,7 +84,7 @@ class DesktopLive {
     /** OWN=<an extension's file>: its own settings, as they are drawn and pressed. */
     @Test fun ownSettings() {
         val file = System.getenv("OWN") ?: return
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val platform = DesktopPlatform(File("/tmp/slown"), File("../engine-desktop/lib").canonicalFile, scope); val store = Store(platform, scope)
         fun ask(m: String, p: String) = runBlocking { platform.engine("""{"id":1,"method":"$m","params":$p}""") }
@@ -108,7 +108,7 @@ class DesktopLive {
      */
     @Test fun syncedPrefs() {
         val file = System.getenv("PREFS") ?: return
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val dir = File("/tmp/slprefs").apply { deleteRecursively() }
         val platform = DesktopPlatform(dir, File("../engine-desktop/lib").canonicalFile, scope); val store = Store(platform, scope)

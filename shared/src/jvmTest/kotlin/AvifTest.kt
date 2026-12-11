@@ -13,8 +13,8 @@ class AvifTest {
     /** AVIF=<file>[,<file>]: read, as large as asked for, several at once. */
     @Test fun reads() = runBlocking<Unit> {
         val files = (System.getenv("AVIF") ?: return@runBlocking).split(',')
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
-        System.getenv("NOAPPLE")?.let { System.setProperty("streamlah.noapple", it) }
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
+        System.getenv("NOAPPLE")?.let { System.setProperty("cinexdr.noapple", it) }
         val l = ImageLoader.Builder(PlatformContext.INSTANCE).components { add(AvifDecoder.Factory()) }.build()
         withContext(Dispatchers.Default) { files.mapIndexed { i, f -> async {
             for (n in 0..2) {

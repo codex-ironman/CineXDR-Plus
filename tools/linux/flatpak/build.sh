@@ -11,13 +11,13 @@ B=$W/build
 flatpak build-init "$B" "$ID" org.freedesktop.Platform org.freedesktop.Platform "$RT" >/dev/null
 # The app as the AppImage has it (bin/CineXDR, its Java and lib/app), under /app.
 cp -a "$W/squashfs-root/bin" "$W/squashfs-root/lib" "$B/files/"
-printf '#!/bin/sh\nexec /app/bin/CineXDR "$@"\n' > "$B/files/bin/streamlah"; chmod +x "$B/files/bin/streamlah"
+printf '#!/bin/sh\nexec /app/bin/CineXDR "$@"\n' > "$B/files/bin/cinexdr"; chmod +x "$B/files/bin/cinexdr"
 mkdir -p "$B/files/share/applications" "$B/files/share/icons/hicolor/256x256/apps" "$B/files/share/metainfo"
-printf '[Desktop Entry]\nType=Application\nName=CineXDR\nComment=Films, series and anime from the sources you add\nExec=streamlah %%u\nIcon=%s\nTerminal=false\nCategories=AudioVideo;Video;Player;\nMimeType=x-scheme-handler/streamlah;\nStartupWMClass=CineXDR\n' "$ID" > "$B/files/share/applications/$ID.desktop"
+printf '[Desktop Entry]\nType=Application\nName=CineXDR\nComment=Films, series and anime from the sources you add\nExec=cinexdr %%u\nIcon=%s\nTerminal=false\nCategories=AudioVideo;Video;Player;\nMimeType=x-scheme-handler/cinexdr;\nStartupWMClass=CineXDR\n' "$ID" > "$B/files/share/applications/$ID.desktop"
 cp desktopApp/src/main/resources/icon.png "$B/files/share/icons/hicolor/256x256/apps/$ID.png"
 sed "s/@VERSION@/$V/; s/@DATE@/$(date +%Y-%m-%d)/" tools/linux/flatpak/$ID.metainfo.xml > "$B/files/share/metainfo/$ID.metainfo.xml"
 # What it may reach: the network, a screen (X11, which Java draws on), sound, the graphics card, and Downloads.
-flatpak build-finish "$B" --command=streamlah --share=network --share=ipc --socket=x11 --socket=pulseaudio --device=dri \
+flatpak build-finish "$B" --command=cinexdr --share=network --share=ipc --socket=x11 --socket=pulseaudio --device=dri \
   --filesystem=xdg-download --talk-name=org.freedesktop.ScreenSaver >/dev/null
 flatpak build-export "$W/repo" "$B" stable >/dev/null
 flatpak build-bundle "$W/repo" "$OUT" "$ID" stable --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo

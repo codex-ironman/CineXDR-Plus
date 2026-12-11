@@ -34,6 +34,9 @@ jobs:
           PORTAL: ${{ github.event.inputs.portal_url || vars.PORTAL_URL }}
         run: |
           if [ -n "$PORTAL" ]; then sed -i "s#const val PORTAL_URL = \".*\"#const val PORTAL_URL = \"${PORTAL%/}\"#" shared/src/commonMain/kotlin/AppVersion.kt; fi
+          # Sync and watch-party servers live beside the portal on the same workers.dev name.
+          HOST=$(echo "$PORTAL" | sed -E 's#^https?://##; s#/.*##'); SUF=${HOST#*.}
+          if [ -n "$PORTAL" ] && [ "$SUF" != "$HOST" ]; then sed -i "s#\.example\.workers\.dev#.$SUF#g" shared/src/commonMain/kotlin/Sync.kt shared/src/commonMain/kotlin/Party.kt; fi
           grep PORTAL_URL shared/src/commonMain/kotlin/AppVersion.kt
       - name: Signing (only if KEYSTORE_B64 and KEYSTORE_PASSWORD secrets are set)
         env:

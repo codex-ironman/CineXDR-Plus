@@ -9,7 +9,7 @@ class PartyTest {
     @Test fun codes() {
         assertEquals("ABC234", partyCode(" abc-234 ")); assertEquals("ABC234", partyCode(partyLink("ABC234"))); assertNull(partyCode("ABC123O")); assertNull(partyCode("ABCO23")); assertEquals("ABC 234", prettyParty("ABC234"))
         // CineXDR+'s invite: its page opens the app in the party; the app takes it as the code, opened or pasted.
-        assertEquals("https://streamlah-assistant.airroom.workers.dev/party/ABC234", partyInvite("ABC234")); assertEquals("ABC234", partyCode(partyInvite("ABC234"))); assertEquals("ABC234", partyCode(partyInvite("ABC234") + "/"))
+        assertEquals("https://cinexdr-assistant.example.workers.dev/party/ABC234", partyInvite("ABC234")); assertEquals("ABC234", partyCode(partyInvite("ABC234"))); assertEquals("ABC234", partyCode(partyInvite("ABC234") + "/"))
         assertEquals(Link(Gives.Party, "ABC234"), parseLink(partyInvite("ABC234"))); assertEquals(Link(Gives.Party, "ABC234"), parseLink("cinexdr://party?code=ABC234")); assertNull(parseLink("$ASSISTANT/party/ABC10O"))
         // The rooms' old address, links to which are still about: the same code.
         assertEquals(Link(Gives.Party, "ABC234"), parseLink("$OLD_PARTY_SERVER/p#ABC234")); assertEquals(Link(Gives.Party, "ABC234"), parseLink("$PARTY_SERVER/p#ABC234"))

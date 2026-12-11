@@ -19,7 +19,7 @@ class UpdatesTest {
         assertEquals("Pages lie on soft colour and cards are frosted. Settings › Appearance › Theme", glass.text); assertFalse(glass.runsOn)
         val runs = n.parts[0].points.last()
         assertEquals("A Stremio add-on or Nuvio list pasted as a CloudStream list", runs.name); assertTrue(runs.runsOn); assertTrue(runs.text.startsWith("is now added"))
-        assertTrue(n.parts.flatMap { it.points }.none { "**" in it.text || "`" in it.text || "streamlah-" in it.text })
+        assertTrue(n.parts.flatMap { it.points }.none { "**" in it.text || "`" in it.text || "cinexdr-" in it.text })
         val ten = releaseNotes("A quick fix.\n\n**Fixed**\n- **Live TV on Home** shows again, see [Settings](https://x)\n- Plain `one`\n\n**Which file?**\n- Android: `a.apk`\n\n**Privacy:** none.")
         assertEquals("A quick fix.", ten.lead)
         assertEquals(listOf(NotePoint("Live TV on Home", "shows again, see Settings", true), NotePoint(null, "Plain one")), ten.parts.single().points)
@@ -42,5 +42,5 @@ internal const val SIX = """Your Trakt, AniList, MyAnimeList and Simkl lists ins
 - **Shared** (the default): the same
 
 **Which file?**
-- Android: `streamlah-android.apk`
+- Android: `cinexdr-android.apk`
 """

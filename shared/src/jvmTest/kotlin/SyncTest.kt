@@ -680,6 +680,6 @@ class SyncTest {
     @Test fun sealing() {
         val c = newCode(); assertEquals("héllo", unseal(c, seal(c, "héllo"))); assertNull(unseal(newCode(), seal(c, "x")))
         assertEquals("h", syncKey("h")); assertEquals(32, syncKey("x".repeat(251)).length); assertEquals("""{"a":"中"}""", untoken(token("""{"a":"中"}"""))); assertNull(untoken("https://x")); assertEquals("a" to "https://x/y", split("@a/https://x/y")); assertEquals(MAIN to "https://x", split("https://x"))
-        assertEquals("ABCD2345", plainCode("https://skystream-sync.airroom.workers.dev/join#abcd-2345")); assertEquals("a9993e3647", sha1("abc").take(10))
+        assertEquals("ABCD2345", plainCode("https://skystream-sync.example.workers.dev/join#abcd-2345")); assertEquals("a9993e3647", sha1("abc").take(10))
     }
 }

@@ -9,7 +9,7 @@ D="dist/v$V"
 [ -f "$D/NOTES.md" ] || { echo "write $D/NOTES.md first" >&2; exit 1; }
 TITLE="CineXDR $(echo "$V" | sed 's/-beta\./ beta /; s/-rc\./ RC /')"
 # Screenshots only where the release has some (a fixes-only one may not).
-set -- "$D"/streamlah-* "$D"/SHA256SUMS.txt
+set -- "$D"/cinexdr-* "$D"/SHA256SUMS.txt
 for f in "$D"/screenshot-*; do [ -e "$f" ] && set -- "$@" "$f"; done
 gh release create "v$V" --repo codex-ironman/cinexdr --title "$TITLE" --notes-file "$D/NOTES.md" --latest --target main "$@"
 # An upload can fail without stopping gh: each file is checked, and any missing one sent again.

@@ -8,7 +8,7 @@ class HangWatchTest {
     /** A window held for 8 s is written down, with the window's thread first; Logs shows it. */
     @Test fun written() {
         if (java.awt.GraphicsEnvironment.isHeadless()) return
-        System.setProperty("streamlah.watchWindow", "1")
+        System.setProperty("cinexdr.watchWindow", "1")
         val dir = File(System.getProperty("java.io.tmpdir"), "sl-hang-" + System.nanoTime()).apply { mkdirs() }
         val p = DesktopPlatform(dir, File(dir, "jars"), CoroutineScope(Dispatchers.Default))
         java.awt.EventQueue.invokeAndWait { Thread.sleep(8500) }

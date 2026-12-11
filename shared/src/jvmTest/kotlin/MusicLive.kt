@@ -18,7 +18,7 @@ class MusicLive {
 
     /** Plays [s] for a while: true once it has gone past two seconds in. */
     private fun plays(s: MusicStream, live: Boolean): Boolean {
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         val m = JvmMpv.make() as? JvmMpv ?: error("no mpv")
         listOf("vid" to "no", "video" to "no", "vo" to "null", "audio-display" to "no", "terminal" to "no", "idle" to "yes", "ytdl" to "no", "volume" to "0").forEach { (k, v) -> m.option(k, v) }
         if (s.headers.isNotEmpty()) m.option("http-header-fields", s.headers.entries.joinToString(",") { "${it.key}: ${it.value}" })
@@ -95,7 +95,7 @@ class MusicLive {
 class MusicKeepLive {
     @Test fun kept() {
         if (System.getenv("MUSIC") == null) return
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val dir = File("/tmp/sl-music-keep").apply { deleteRecursively(); mkdirs() }
         val platform = DesktopPlatform(dir, File("/tmp/none"), scope); val store = Store(platform, scope)
@@ -153,7 +153,7 @@ class MusicExtrasLive {
 class MusicListLive {
     @Test fun list() {
         if (System.getenv("MUSIC") == null) return
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         val dir = File("../docs/music").canonicalFile
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { x -> val f = File(dir, x.requestURI.path.trimStart('/')); val b = if (f.isFile) f.readBytes() else ByteArray(0); x.sendResponseHeaders(if (f.isFile) 200 else 404, b.size.toLong().coerceAtLeast(-1)); x.responseBody.use { it.write(b) } }

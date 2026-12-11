@@ -1,5 +1,5 @@
-# The old address (skystream-party.airroom.workers.dev), for StreamLah apps from before the move, and where the rooms
-# are for now (streamlah-party uses them). npx wrangler deploy -c wrangler.old.toml: deploy it too when room.js changes.
+# The old address (skystream-party.example.workers.dev), for CineXDR apps from before the move, and where the rooms
+# are for now (cinexdr-party uses them). npx wrangler deploy -c wrangler.old.toml: deploy it too when room.js changes.
 name = "skystream-party"
 main = "worker.js"
 compatibility_date = "2026-11-01"

@@ -23,10 +23,10 @@ import kotlinx.coroutines.flow.collectLatest
 import java.io.File
 
 private val resources = System.getProperty("compose.application.resources.dir")?.let(::File)
-private val engineJars get() = System.getProperty("streamlah.engine")?.let(::File) ?: File(resources, "engine")
+private val engineJars get() = System.getProperty("cinexdr.engine")?.let(::File) ?: File(resources, "engine")
 
 /** Where this system keeps an app's things. */
-private fun home(): File = System.getProperty("streamlah.data")?.let(::File) ?: when {
+private fun home(): File = System.getProperty("cinexdr.data")?.let(::File) ?: when {
     System.getProperty("os.name").startsWith("Win") -> File(System.getenv("APPDATA") ?: (System.getProperty("user.home") + "/AppData/Roaming"), "CineXDR")
     System.getProperty("os.name").startsWith("Mac") -> File(System.getProperty("user.home"), "Library/Application Support/CineXDR")
     // Linux: where the desktop says (a Flatpak has its own, in ~/.var/app), else the usual place.
@@ -53,11 +53,11 @@ private fun Modifier.doubleClick(act: () -> Unit) = pointerInput(Unit) {
     }
 }
 
-/** Opens `streamlah:` links with this app, wherever it has been unpacked. Written only when it has changed. */
+/** Opens `cinexdr:` links with this app, wherever it has been unpacked. Written only when it has changed. */
 private fun takeLinks() {
     if (System.getProperty("os.name").startsWith("Linux")) return linuxLinks()
     val exe = ProcessHandle.current().info().command().orElse(null)?.takeIf { it.endsWith("CineXDR.exe", true) } ?: return
-    val key = "HKCU\\Software\\Classes\\streamlah"; val opens = "\"$exe\" \"%1\""
+    val key = "HKCU\\Software\\Classes\\cinexdr"; val opens = "\"$exe\" \"%1\""
     fun reg(vararg a: String): String { val p = ProcessBuilder("reg", *a).redirectErrorStream(true).start(); p.outputStream.close(); return p.inputStream.bufferedReader().readText() }
     runCatching {
         if (exe in reg("query", "$key\\shell\\open\\command", "/ve")) return
@@ -67,20 +67,20 @@ private fun takeLinks() {
     }
 }
 
-/** Linux: a desktop entry for this AppImage (or program), so the app is in the menu and opens `streamlah:` links. */
+/** Linux: a desktop entry for this AppImage (or program), so the app is in the menu and opens `cinexdr:` links. */
 private fun linuxLinks() {
     // A Flatpak brings its own entry and link, and can't write the desktop's.
     if (System.getenv("FLATPAK_ID") != null) return
     val exe = System.getenv("APPIMAGE") ?: ProcessHandle.current().info().command().orElse(null) ?: return
     val home = System.getenv("XDG_DATA_HOME")?.let(::File) ?: File(System.getProperty("user.home"), ".local/share")
-    val apps = File(home, "applications"); val entry = File(apps, "streamlah.desktop")
-    val icon = File(home, "icons/hicolor/256x256/apps/streamlah.png")
-    val text = "[Desktop Entry]\nType=Application\nName=CineXDR\nComment=Films, series and anime from the sources you add\nExec=\"$exe\" %u\nIcon=${icon.path}\nTerminal=false\nCategories=AudioVideo;Video;Player;\nMimeType=x-scheme-handler/streamlah;\nStartupWMClass=CineXDR\n"
+    val apps = File(home, "applications"); val entry = File(apps, "cinexdr.desktop")
+    val icon = File(home, "icons/hicolor/256x256/apps/cinexdr.png")
+    val text = "[Desktop Entry]\nType=Application\nName=CineXDR\nComment=Films, series and anime from the sources you add\nExec=\"$exe\" %u\nIcon=${icon.path}\nTerminal=false\nCategories=AudioVideo;Video;Player;\nMimeType=x-scheme-handler/cinexdr;\nStartupWMClass=CineXDR\n"
     runCatching {
         if (entry.isFile && entry.readText() == text) return
         apps.mkdirs(); entry.writeText(text)
         icon.parentFile.mkdirs(); Store::class.java.getResourceAsStream("/icon.png")?.use { i -> icon.outputStream().use { i.copyTo(it) } }
-        ProcessBuilder("xdg-mime", "default", "streamlah.desktop", "x-scheme-handler/streamlah").redirectErrorStream(true).start().waitFor()
+        ProcessBuilder("xdg-mime", "default", "cinexdr.desktop", "x-scheme-handler/cinexdr").redirectErrorStream(true).start().waitFor()
         ProcessBuilder("update-desktop-database", apps.path).redirectErrorStream(true).start().waitFor()
     }
 }

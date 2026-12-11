@@ -5,16 +5,16 @@ Once CineXDR is installed, it tells you when a new version is out and updates it
 
 | Your device | File |
 |---|---|
-| Android phone or tablet | `streamlah-android-arm64-v8a-…apk` |
-| Android TV, TV box, or an older phone | `streamlah-android-armeabi-v7a-…apk` (32-bit: works on every TV) |
-| Mac (Apple chip: M1 or newer) | `streamlah-macos-arm64-…dmg` |
-| Windows 10 or 11 (64-bit) | `streamlah-windows-x64-…zip` |
-| Linux (most PCs and laptops) | `streamlah-linux-x64-…AppImage` |
-| Linux on an ARM computer | `streamlah-linux-arm64-…AppImage` |
-| Linux, as a Flatpak | `streamlah-linux-x64-…flatpak` (`arm64` for ARM) |
-| iPhone or iPad | `streamlah-ios-unsigned-…ipa` (sideload) |
+| Android phone or tablet | `cinexdr-android-arm64-v8a-…apk` |
+| Android TV, TV box, or an older phone | `cinexdr-android-armeabi-v7a-…apk` (32-bit: works on every TV) |
+| Mac (Apple chip: M1 or newer) | `cinexdr-macos-arm64-…dmg` |
+| Windows 10 or 11 (64-bit) | `cinexdr-windows-x64-…zip` |
+| Linux (most PCs and laptops) | `cinexdr-linux-x64-…AppImage` |
+| Linux on an ARM computer | `cinexdr-linux-arm64-…AppImage` |
+| Linux, as a Flatpak | `cinexdr-linux-x64-…flatpak` (`arm64` for ARM) |
+| iPhone or iPad | `cinexdr-ios-unsigned-…ipa` (sideload) |
 
-Short links that always lead to the newest file: `streamlah-assistant.airroom.workers.dev/android`, `/tv`, `/mac`, `/windows`, `/linux`, `/iphone`.
+Short links that always lead to the newest file: `cinexdr-assistant.example.workers.dev/android`, `/tv`, `/mac`, `/windows`, `/linux`, `/iphone`.
 
 ---
 
@@ -33,7 +33,7 @@ After updating, Android shows "CineXDR updated. Tap to open".
 ## Android TV or TV box
 
 **Install** (pick one way)
-- **Downloader app** (free on the Play Store): open it, type `streamlah-assistant.airroom.workers.dev/tv`, and install when it has downloaded.
+- **Downloader app** (free on the Play Store): open it, type `cinexdr-assistant.example.workers.dev/tv`, and install when it has downloaded.
 - **From your phone**: send the 32-bit `.apk` with an app such as *Send Files to TV* or *LocalSend*, then open it on the TV.
 - **USB stick**: copy the `.apk` onto it and open it with the TV's file manager.
 
@@ -70,7 +70,7 @@ Works on Ubuntu 22.04 or newer, Linux Mint 21 or newer, Debian 12, Fedora, Arch,
 
 **Install**
 1. Download the `.AppImage`: `x64` for almost every PC and laptop, `arm64` only for ARM computers. Keep it in a folder of your own, for example `~/Applications`.
-2. Allow it to run: right-click it → **Properties → Permissions → Allow executing file as program**. Or in a terminal: `chmod +x streamlah-linux-*.AppImage`
+2. Allow it to run: right-click it → **Properties → Permissions → Allow executing file as program**. Or in a terminal: `chmod +x cinexdr-linux-*.AppImage`
 3. Open it. CineXDR adds itself to your apps menu, so you can start it from there next time.
 
 If it doesn't open, your system may lack FUSE, which AppImages use: `sudo apt install fuse3` (Ubuntu, Mint, Debian) or `sudo dnf install fuse3` (Fedora).
@@ -81,7 +81,7 @@ CineXDR offers new versions by itself. Press **Update now**: it downloads, puts 
 **Or as a Flatpak**
 If you prefer Flatpak (Fedora, Linux Mint and many others have it already; on Ubuntu: `sudo apt install flatpak`):
 1. Download the `.flatpak`: `x64` for almost every PC, `arm64` for ARM computers.
-2. Install it with your software centre (open the file), or in a terminal: `flatpak install --user streamlah-linux-*.flatpak`. The first time, Flatpak also brings the Freedesktop runtime CineXDR runs on.
+2. Install it with your software centre (open the file), or in a terminal: `flatpak install --user cinexdr-linux-*.flatpak`. The first time, Flatpak also brings the Freedesktop runtime CineXDR runs on.
 3. Open CineXDR from your apps menu, or `flatpak run com.cinexdr.app`.
 
 To update, install the new `.flatpak` the same way: your library, settings and extensions stay. CineXDR tells you when there is one; it can't replace itself inside Flatpak's sandbox. It may save downloads only to your Downloads folder.
@@ -103,4 +103,4 @@ An iPhone can't update CineXDR by itself. When CineXDR says a new version is out
 
 ---
 
-**Help**: the CineXDR group on Telegram, [t.me/streamlah](https://t.me/streamlah) (send `/install` to the CineXDR Assistant there), or [Discord](https://discord.gg/8nm4Y8nuhu).
+**Help**: the CineXDR group on Telegram, [t.me/cinexdr](https://t.me/cinexdr) (send `/install` to the CineXDR Assistant there), or [Discord](https://).

@@ -4,7 +4,7 @@ import android.content.Context;
 import android.util.AttributeSet;
 import android.widget.LinearLayout;
 import androidx.compose.runtime.Composer;
-import com.streamlah.compose.Mirror;
+import com.cinexdr.compose.Mirror;
 import dev.akash.cs3engine.stubs.MainThread;
 import kotlin.Unit;
 import kotlin.jvm.functions.Function2;

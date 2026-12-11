@@ -13,7 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import java.io.File
 import kotlin.test.*
 
-/** AirRoom's Backspace: the text without its last letter, then the cursor, with no frame in between. */
+/** A remote keyboard's Backspace: the text without its last letter, then the cursor, with no frame in between. */
 @OptIn(ExperimentalTestApi::class)
 class FieldTest {
     private fun backspace(node: SemanticsNode, text: String) {

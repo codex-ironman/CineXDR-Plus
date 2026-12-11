@@ -1,5 +1,5 @@
-# The old address (skystream-sync.airroom.workers.dev), for StreamLah apps from before the move: the same code and
-# database as streamlah-sync, without its daily clean-up (that one does it). Retire it once those apps are gone.
+# The old address (skystream-sync.example.workers.dev), for CineXDR apps from before the move: the same code and
+# database as cinexdr-sync, without its daily clean-up (that one does it). Retire it once those apps are gone.
 name = "skystream-sync"
 main = "worker.js"
 compatibility_date = "2026-11-01"

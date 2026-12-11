@@ -3,7 +3,7 @@ plugins { id("com.android.application"); kotlin("plugin.compose") }
 // The version is said once, in AppVersion.kt. "0.9.0-beta.1" is 900001; "0.9.0" is 900099, after every beta of it.
 val appVersion = Regex("APP_VERSION = \"([^\"]+)\"").find(rootProject.file("shared/src/commonMain/kotlin/AppVersion.kt").readText())!!.groupValues[1]
 val appCode = appVersion.split('-', limit = 2).let { parts -> parts[0].split('.').map { it.toInt() }.let { (a, b, c) -> a * 10_000_000 + b * 100_000 + c * 1_000 } + (parts.getOrNull(1)?.substringAfterLast('.')?.toIntOrNull() ?: 99) }
-// The release key stays outside the repo (~/.streamlah); every update must be signed with it.
+// The release key stays outside the repo (~/.cinexdr); every update must be signed with it.
 val keys = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 android {
     namespace = "com.cinexdr.app"; compileSdk = 37

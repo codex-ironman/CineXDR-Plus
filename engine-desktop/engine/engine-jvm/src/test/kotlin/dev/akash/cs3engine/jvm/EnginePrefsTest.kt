@@ -29,22 +29,22 @@ class EnginePrefsTest {
     fun `what is set reaches the store the extension holds, its listeners and its file, and prefs reads it back typed`() {
         val dataDir = createTempDirectory("engine-prefs").toFile()
         val engine = JvmEngine.create(dataDir, "test")
-        val held = FilePreferences.get("streamlah_prefs_test")
+        val held = FilePreferences.get("cinexdr_prefs_test")
         held.edit().putString("gone", "x").putInt("kept", 1).commit()
         val heard = CopyOnWriteArrayList<String>()
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> heard += key }
         held.registerOnSharedPreferenceChangeListener(listener)
 
         val values = mapOf("on" to "b:true", "count" to "i:7", "big" to "l:9000000000", "ratio" to "f:0.5", "name" to "s:a = b", "set" to "S:x\u0000y", "gone" to null)
-        assertTrue(engine.call("setPrefs", "store" to "streamlah_prefs_test", "values" to values).asBoolean())
+        assertTrue(engine.call("setPrefs", "store" to "cinexdr_prefs_test", "values" to values).asBoolean())
 
         assertTrue(held.getBoolean("on", false)); assertEquals(7, held.getInt("count", 0)); assertEquals(9_000_000_000L, held.getLong("big", 0))
         assertEquals(0.5f, held.getFloat("ratio", 0f)); assertEquals("a = b", held.getString("name", null)); assertEquals(setOf("x", "y"), held.getStringSet("set", null))
         assertNull(held.getString("gone", null)); assertEquals(1, held.getInt("kept", 0))
         assertTrue("on" in heard && "gone" in heard)
-        assertTrue(File(dataDir, "shared_prefs/streamlah_prefs_test.properties").readText().contains("count=i\\:7"))
+        assertTrue(File(dataDir, "shared_prefs/cinexdr_prefs_test.properties").readText().contains("count=i\\:7"))
 
-        val all = engine.call("prefs")["streamlah_prefs_test"]
+        val all = engine.call("prefs")["cinexdr_prefs_test"]
         assertEquals(mapOf("on" to "b:true", "count" to "i:7", "big" to "l:9000000000", "ratio" to "f:0.5", "name" to "s:a = b", "set" to "S:x\u0000y", "kept" to "i:1"),
             all.fields().asSequence().associate { it.key to it.value.asText() })
         assertFalse(all.has("gone"))

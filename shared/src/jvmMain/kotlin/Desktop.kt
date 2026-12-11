@@ -263,7 +263,7 @@ class DesktopPlatform(private val dir: File, private val engineJars: File, priva
     override fun today() = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
     override fun todayAt() = java.text.SimpleDateFormat("yyyy-MM-dd-HH-mm-ss", java.util.Locale.US).format(java.util.Date())
     override val language: String get() = java.util.Locale.getDefault().toLanguageTag()
-    override val voice: Voice? by lazy { OnlineVoice(desktopVoice(), DesktopSound(), File(System.getProperty("java.io.tmpdir"), "streamlah-voice")) { java.util.Locale.getDefault().toLanguageTag() } }
+    override val voice: Voice? by lazy { OnlineVoice(desktopVoice(), DesktopSound(), File(System.getProperty("java.io.tmpdir"), "cinexdr-voice")) { java.util.Locale.getDefault().toLanguageTag() } }
     override val hour get() = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     private val backs = mutableStateListOf<() -> Unit>()
     fun back() { backs.lastOrNull()?.invoke() }
@@ -320,7 +320,7 @@ class DesktopPlatform(private val dir: File, private val engineJars: File, priva
     // TorrServer, beside the app as a program of its own (tools/torrserver.sh puts it in native/): on a free port of this
     // computer's own, with a key made anew each time, handed over in its environment where other programs don't see it.
     private val torrServer: File? by lazy {
-        val d = File(System.getProperty("streamlah.native") ?: System.getProperty("compose.application.resources.dir")?.let { "$it/native" } ?: ".")
+        val d = File(System.getProperty("cinexdr.native") ?: System.getProperty("compose.application.resources.dir")?.let { "$it/native" } ?: ".")
         File(d, if (System.getProperty("os.name").startsWith("Win")) "torrserver.exe" else "torrserver").takeIf { it.exists() }?.also { if (!it.canExecute()) it.setExecutable(true) }
     }
     override val torrents get() = torrServer != null
@@ -358,16 +358,16 @@ class DesktopPlatform(private val dir: File, private val engineJars: File, priva
     override suspend fun pictureBytes() = withContext(Dispatchers.IO) { coil3.SingletonImageLoader.get(coil3.PlatformContext.INSTANCE).diskCache?.size ?: 0L }
     override suspend fun clearPictures() { withContext(Dispatchers.IO) { coil3.SingletonImageLoader.get(coil3.PlatformContext.INSTANCE).let { it.diskCache?.clear(); it.memoryCache?.clear() } } }
     override val version = APP_VERSION
-    override val updatesFrom: String? get() = System.getProperty("streamlah.updates")
+    override val updatesFrom: String? get() = System.getProperty("cinexdr.updates")
     private val onMac = System.getProperty("os.name").startsWith("Mac")
     private val onLinux = System.getProperty("os.name").startsWith("Linux")
     /** The AppImage this runs from, if it does: the one file a Linux update replaces. */
     private val appImage get() = System.getenv("APPIMAGE")?.let { java.io.File(it) }?.takeIf { it.isFile }
     private val linuxArch = if (System.getProperty("os.arch").let { it == "aarch64" || it == "arm64" }) "arm64" else "x64"
     override fun updateFile(names: List<String>) = names.firstOrNull {
-        if (onMac) Regex("streamlah-macos-.*\\.zip").matches(it)
-        else if (onLinux) appImage != null && Regex("streamlah-linux-$linuxArch-.*\\.AppImage").matches(it)
-        else Regex("streamlah-windows-x64-.*\\.zip").matches(it)
+        if (onMac) Regex("cinexdr-macos-.*\\.zip").matches(it)
+        else if (onLinux) appImage != null && Regex("cinexdr-linux-$linuxArch-.*\\.AppImage").matches(it)
+        else Regex("cinexdr-windows-x64-.*\\.zip").matches(it)
     }
     /** The new one comes down beside the app; once this one has closed, a small script puts it in its place and opens it. */
     /** Linux: the new AppImage beside the old one, then in its place (a running file can be replaced there), and opened. */
@@ -398,7 +398,7 @@ class DesktopPlatform(private val dir: File, private val engineJars: File, priva
             else java.io.File(self).parentFile?.takeIf { java.io.File(it, "CineXDR.exe").isFile && java.io.File(it, "app/CineXDR.cfg").isFile && java.io.File(it, "runtime").isDirectory }?.path
         if (home.isNullOrEmpty()) return@withContext cantUpdateHere()
         if (!java.io.File(home).parentFile.canWrite()) return@withContext cantWriteHere()
-        val work = java.io.File(System.getProperty("java.io.tmpdir"), "streamlah-update").apply { deleteRecursively(); mkdirs() }
+        val work = java.io.File(System.getProperty("java.io.tmpdir"), "cinexdr-update").apply { deleteRecursively(); mkdirs() }
         val zip = java.io.File(work, "new.zip")
         http.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", "CineXDR/$APP_VERSION").build()).execute().use { r ->
             if (!r.isSuccessful) return@withContext tr("The update didn't download")
@@ -448,7 +448,7 @@ mv "$home" "$home.old" && /usr/bin/ditto "${app.path}" "$home" && rm -rf "$home.
     private fun watchWindow() {
         if (java.awt.GraphicsEnvironment.isHeadless()) return
         // The app as packaged, or asked for (its own test): not in tests, whose window is held on purpose.
-        if (System.getProperty("compose.application.resources.dir") == null && System.getProperty("streamlah.watchWindow") != "1") return
+        if (System.getProperty("compose.application.resources.dir") == null && System.getProperty("cinexdr.watchWindow") != "1") return
         val answered = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
         Thread({
             var written = false
@@ -486,8 +486,8 @@ mv "$home" "$home.old" && /usr/bin/ditto "${app.path}" "$home" && rm -rf "$home.
         set(v) { own.onClosed = v }
     override suspend fun tip(path: String) = withContext(Dispatchers.IO) { tipIn(path) }
     override val hasWindow = true
-    // Tests (streamlah.discord=off, set by Gradle for them) never reach the Discord running on this computer: a fake song would show as the owner's.
-    private val discord = Discord(if (System.getProperty("streamlah.discord") == "off") "" else TrackerIds.discord, scope)
+    // Tests (cinexdr.discord=off, set by Gradle for them) never reach the Discord running on this computer: a fake song would show as the owner's.
+    private val discord = Discord(if (System.getProperty("cinexdr.discord") == "off") "" else TrackerIds.discord, scope)
     override fun showing(s: Showing?) = discord.show(s)
     override val tellsDiscord = TrackerIds.discord.isNotEmpty()
     override fun openPage(url: String) = runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)); true }.getOrDefault(false)

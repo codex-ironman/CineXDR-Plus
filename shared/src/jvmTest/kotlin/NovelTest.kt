@@ -129,7 +129,7 @@ class NovelTest {
     /** An online voice through the app's own mpv, its words lit as it says them; then off, nothing online: `NOVEL_ONLINE=1`. */
     @Test fun onlineSays() {
         if (System.getenv("NOVEL_ONLINE") == null) return
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         val v = OnlineVoice(desktopVoice(), DesktopSound(), File(dir, "voice")) { "en-SG" }
         runBlocking {
             v.online = true

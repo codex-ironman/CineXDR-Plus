@@ -23,7 +23,7 @@ it was built from:
 iPhone in [`engine-desktop/engine`](engine-desktop/README.md), built by `tools/engine.sh` into `engine-desktop/lib`
 with the libraries it runs with (each its own project's release, as Gradle fetches it). Both came from SkyStream Dev's
 `packages/cs3_engine` (GPL-3.0; the computers' and iPhone's at its public tag
-[`v2.9.0-dev.20261201`](https://github.com/Latrixz/skystream-dev/tree/v2.9.0-dev.20261201/packages/cs3_engine/engine))
+[`v2.9.0-dev.20261201`](https://github.com/codex-ironman/skystream-dev/tree/v2.9.0-dev.20261201/packages/cs3_engine/engine))
 and are CineXDR's own from there, as are TorrServer and the iPhone runtime's build: nothing is taken from SkyStream
 Dev any more.
 

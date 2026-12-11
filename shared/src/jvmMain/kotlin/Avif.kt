@@ -44,7 +44,7 @@ private fun fill(iw: Int, ih: Int, w: Int?, h: Int?): Pair<Int, Int> {
 private object ApplePictures {
     @Structure.FieldOrder("x", "y", "w", "h") class Rect(@JvmField var x: Double = 0.0, @JvmField var y: Double = 0.0, @JvmField var w: Double = 0.0, @JvmField var h: Double = 0.0) : Structure(), Structure.ByValue
     private fun lib(n: String) = NativeLibrary.getInstance("/System/Library/Frameworks/$n.framework/$n")
-    private val mac = System.getProperty("streamlah.noapple") == null && System.getProperty("os.name").startsWith("Mac")
+    private val mac = System.getProperty("cinexdr.noapple") == null && System.getProperty("os.name").startsWith("Mac")
     private val cf by lazy { lib("CoreFoundation") }; private val cg by lazy { lib("CoreGraphics") }; private val io by lazy { lib("ImageIO") }
     private fun ptr(l: NativeLibrary, f: String, vararg a: Any?): Pointer? = l.getFunction(f).invoke(Pointer::class.java, a) as Pointer?
     private fun long(l: NativeLibrary, f: String, vararg a: Any?): Long = l.getFunction(f).invokeLong(a)

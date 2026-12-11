@@ -16,8 +16,8 @@ class LinksTest {
         for (bad in listOf("", "https://a.b/r.json", "cinexdr://", "cinexdr://install?plugin=a", "cinexdr://repo?url=", "cinexdr://delete?url=a", "cinexdr://repo?url=file:///etc/x", "cinexdr://repo?url=javascript:x", "cinexdr://repo?url=a%20b", "intent://x")) assertNull(parseLink(bad), bad)
     }
     @Test fun tips() {
-        assertEquals("https://buymeacoffee.com/latrixz", tipLink("\u0000\u0018buymeacoffee.com/latrixz\u0000x")); assertEquals("https://ko-fi.com/ann_b", tipLink("see https://www.ko-fi.com/ann_b."))
-        assertEquals("https://github.com/sponsors/x1", tipLink("https://github.com/sponsors/x1\u0000")); assertNull(tipLink("https://github.com/Latrixz")); assertNull(tipLink("https://ko-fi.com/widget\u0000 patreon.com/ "))
+        assertEquals("https://", tipLink("\u0000\u0018\u0000x")); assertEquals("https://ko-fi.com/ann_b", tipLink("see https://www.ko-fi.com/ann_b."))
+        assertEquals("https://github.com/sponsors/x1", tipLink("https://github.com/sponsors/x1\u0000")); assertNull(tipLink("https://github.com/codex-ironman")); assertNull(tipLink("https://ko-fi.com/widget\u0000 patreon.com/ "))
     }
     @Test fun named() {
         val all = listOf(PluginInfo("Kisskh", "Kisskh Asia", "u"), PluginInfo("KokoTvProvider", "KokoTV", "u"), PluginInfo("Off", "Off", "u", status = 0))

@@ -1,4 +1,4 @@
-// Skip times people mark in StreamLah's player, sent on to IntroDB with StreamLah's own key (the secret INTRODB_KEY,
+// Skip times people mark in CineXDR's player, sent on to IntroDB with CineXDR's own key (the secret INTRODB_KEY,
 // `npx wrangler secret put INTRODB_KEY`), so nobody needs an IntroDB account of their own. The key never reaches the apps.
 // IntroDB allows the account 100 a hour (1,200 when verified): each address may send a few, and all of them together
 // stay under it. Anime goes to AniSkip straight from the app, which needs no key; a person's own IntroDB key, too.
@@ -37,9 +37,9 @@ async function who(request, hour) {
 
 const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-/** POST /v1/introdb from the app: checked, counted, then sent to IntroDB with StreamLah's key. Its answer comes back as it is. */
+/** POST /v1/introdb from the app: checked, counted, then sent to IntroDB with CineXDR's key. Its answer comes back as it is. */
 export async function introDb(request, env, send = fetch) {
-  if (request.headers.get('x-app') !== 'streamlah') return answer({ error: 'app' }, 403);
+  if (request.headers.get('x-app') !== 'cinexdr') return answer({ error: 'app' }, 403);
   if (!env.INTRODB_KEY) return answer({ error: 'off' }, 503);
   let raw;
   try { raw = await request.json(); } catch { return answer({ error: 'bad json' }, 400); }
@@ -52,11 +52,11 @@ export async function introDb(request, env, send = fetch) {
   await env.DB.prepare('INSERT INTO skip_sends (who, at) VALUES (?, ?)').bind(me, now).run();
   const r = await send('https://api.introdb.app/submit', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': env.INTRODB_KEY, 'user-agent': 'StreamLah' },
+    headers: { 'content-type': 'application/json', 'x-api-key': env.INTRODB_KEY, 'user-agent': 'CineXDR' },
     body: JSON.stringify(body),
   });
   const text = await r.text();
-  // Its own key's trouble is StreamLah's, not the person's.
+  // Its own key's trouble is CineXDR's, not the person's.
   if (r.status === 401 || r.status === 403) return answer({ error: 'off' }, 503);
   return new Response(text, { status: r.status, headers: { 'content-type': 'application/json' } });
 }

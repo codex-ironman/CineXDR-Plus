@@ -78,4 +78,4 @@ kotlin {
 compose.resources { packageOfResClass = "com.cinexdr.res"; publicResClass = true }
 
 // Tests build the real desktop platform: they must not tell this computer's Discord what they "play".
-tasks.withType<Test>().configureEach { systemProperty("streamlah.discord", "off") }
+tasks.withType<Test>().configureEach { systemProperty("cinexdr.discord", "off") }

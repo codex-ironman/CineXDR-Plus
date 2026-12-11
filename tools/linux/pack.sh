@@ -35,8 +35,8 @@ HERE=$(dirname "$(readlink -f "$0")")
 exec "$HERE/bin/CineXDR" "$@"
 R
 chmod +x "$APP/AppRun"
-cp desktopApp/src/main/resources/icon.png "$APP/streamlah.png"
-printf '[Desktop Entry]\nType=Application\nName=CineXDR\nComment=Films, series and anime from the sources you add\nExec=CineXDR %%u\nIcon=streamlah\nTerminal=false\nCategories=AudioVideo;Video;Player;\nMimeType=x-scheme-handler/streamlah;\nStartupWMClass=CineXDR\n' > "$APP/streamlah.desktop"
+cp desktopApp/src/main/resources/icon.png "$APP/cinexdr.png"
+printf '[Desktop Entry]\nType=Application\nName=CineXDR\nComment=Films, series and anime from the sources you add\nExec=CineXDR %%u\nIcon=cinexdr\nTerminal=false\nCategories=AudioVideo;Video;Player;\nMimeType=x-scheme-handler/cinexdr;\nStartupWMClass=CineXDR\n' > "$APP/cinexdr.desktop"
 ARCH=$(uname -m) appimagetool --no-appstream --runtime-file /opt/tools/runtime "$APP" "$OUT" >/dev/null
 rm -rf "$W"
 ls -la "$OUT"

@@ -13,7 +13,7 @@ class TrustTest {
         val (f, t) = trustWith(emptyList(), pem)
         assertTrue(t.acceptedIssuers.size > 100, "${t.acceptedIssuers.size}")
         val c = OkHttpClient.Builder().sslSocketFactory(f, t).build()
-        for (u in listOf("https://release-assets.githubusercontent.com/", "https://api.github.com/", "https://streamlah-assistant.airroom.workers.dev/")) {
+        for (u in listOf("https://release-assets.githubusercontent.com/", "https://api.github.com/", "https://cinexdr-assistant.example.workers.dev/")) {
             runCatching { c.newCall(Request.Builder().url(u).head().build()).execute().close() }.onFailure { fail("$u: $it") }
         }
     }

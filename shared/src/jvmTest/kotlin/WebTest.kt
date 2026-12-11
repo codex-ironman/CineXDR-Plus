@@ -160,7 +160,7 @@ class WebTest {
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test fun inside() {
         val url = System.getenv("INSIDE") ?: return
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         File("/tmp/looks").mkdirs()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val platform = DesktopPlatform(File("/tmp/slinside"), File("../engine-desktop/lib").canonicalFile, scope); val store = Store(platform, scope)
@@ -189,7 +189,7 @@ class WebTest {
     /** WEB=1: the system's browser, out of sight, with real pages. */
     @Test fun pages() {
         if (System.getenv("WEB") == null) return
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         runBlocking(Dispatchers.Main) {
             val h = WebHelper(scope, File("/tmp/slweb")); assertTrue(h.there)
@@ -211,7 +211,7 @@ class WebTest {
     /** WATCH=<page>: what a page asks for, hidden. WATCHJS runs in it after a while. */
     @Test fun watch() {
         val url = System.getenv("WATCH") ?: return
-        System.setProperty("streamlah.native", File("../desktopApp/native/macos").canonicalPath)
+        System.setProperty("cinexdr.native", File("../desktopApp/native/macos").canonicalPath)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         runBlocking(Dispatchers.Main) {
             val p = WebHelper(scope, File("/tmp/slweb")).open()!!; p.onAsk = { u, m -> println("ASK $m $u") }

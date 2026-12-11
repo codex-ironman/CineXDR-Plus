@@ -46,9 +46,9 @@ Section "CineXDR" Main
   !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\CineXDR"
   WriteRegStr HKCU "${UNINST}" "DisplayName" "CineXDR"
   WriteRegStr HKCU "${UNINST}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINST}" "Publisher" "Latrixz"
+  WriteRegStr HKCU "${UNINST}" "Publisher" "codex-ironman"
   WriteRegStr HKCU "${UNINST}" "URLInfoAbout" "https://github.com/codex-ironman/cinexdr"
-  WriteRegStr HKCU "${UNINST}" "HelpLink" "https://t.me/streamlah"
+  WriteRegStr HKCU "${UNINST}" "HelpLink" "https://t.me/cinexdr"
   WriteRegStr HKCU "${UNINST}" "DisplayIcon" "$INSTDIR\CineXDR.exe"
   WriteRegStr HKCU "${UNINST}" "UninstallString" '"$INSTDIR\Uninstall CineXDR.exe"'
   WriteRegDWORD HKCU "${UNINST}" "NoModify" 1
@@ -72,5 +72,5 @@ Section "Uninstall"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\CineXDR"
   DeleteRegKey HKCU "Software\CineXDR"
-  DeleteRegKey HKCU "Software\Classes\streamlah"
+  DeleteRegKey HKCU "Software\Classes\cinexdr"
 SectionEnd
