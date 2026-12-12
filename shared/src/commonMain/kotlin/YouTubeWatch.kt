@@ -17,12 +17,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 
 /** What YouTube's watch page says beside the video: its channel, counts and words, and what plays next. */
-class YouTubeAbout(val related: List<YouTubeVideo>, val avatar: String?, val subs: String?, val about: String?, val views: String?, val date: String?)
+class YouTubeAbout(val related: List<YouTubeVideo>, val avatar: String?, val subs: String?, val about: String?, val views: String?, val date: String?, val channel: YouTubeChannel? = null, val ownerName: String? = null)
 
 /**
  * A YouTube video as YouTube's own app shows it: playing in a picture at the top, its name, channel and words under it and
@@ -38,7 +39,10 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     val player = key(v.id) { store.platform.rememberPlayer(store.prefs.buffer, store.prefs.software) }
     val google = store.music.sources.youtube
     val yt = remember { YouTubeVideos(store.platform) { google.youTubeAuth() } }
-    var about by remember(v.id) { mutableStateOf<YouTubeAbout?>(null) }
+    val channelScope = rememberCoroutineScope()
+    var subscribing by remember(v.id) { mutableStateOf(false) }
+    var confirmed by remember(v.id, google.sessionRevision) { mutableStateOf(false) }
+    var about by remember(v.id, google.sessionRevision) { mutableStateOf<YouTubeAbout?>(null) }
     var streams by remember(v.id) { mutableStateOf<Streams?>(null) }
     var at by remember(v.id) { mutableIntStateOf(0) }
     var error by remember(v.id) { mutableStateOf<String?>(null) }
@@ -55,7 +59,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
         player.open(l, list.subtitles, fromMs, store.prefs.software, 0, list.links)
     }
     // Give the player the first network turn. Keep related videos available even on a slow start.
-    LaunchedEffect(v.id) {
+    LaunchedEffect(v.id, google.sessionRevision) {
         withTimeoutOrNull(3_000L) { snapshotFlow { player.showing || error != null }.first { it } }
         about = try { yt.watch(v.id) }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -142,6 +146,37 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
         player.pause()
         nav.push(playYouTube(store, v))
     }
+    val ownerName = about?.ownerName ?: v.channel
+    val channel = about?.channel ?: v.channelId?.let { YouTubeChannel(it, null, null) }
+    val subscribed = confirmed || about?.channel?.subscribed == true
+    fun subscribe() {
+        if (subscribing || subscribed) return
+        subscribing = true
+        channelScope.launch {
+            try {
+                if (google.cookieNow() == null) {
+                    player.pause()
+                    if (google.signIn()) store.notice = tr("Signed in. Tap Subscribe to continue.")
+                    return@launch
+                }
+                val target = channel ?: yt.watch(v.id).also { about = it }.channel
+                if (target?.subscribed == true) return@launch
+                if (target != null && !(about?.ownerName ?: v.channel).isNullOrBlank() && yt.subscribe(target, v.id)) {
+                    confirmed = true
+                    store.notice = tr("Subscribed")
+                } else {
+                    val link = target?.let { "https://www.youtube.com/channel/${it.id}" }
+                        ?: "https://www.youtube.com/watch?v=${v.id}"
+                    nav.sheet = Sheet(tr("Couldn't confirm subscription"), ownerName, listOf(
+                        tr("Open in YouTube") to { player.pause(); store.platform.openPage(link); Unit },
+                        tr("Sign in again") to { player.pause(); channelScope.launch { google.signIn() }; Unit }
+                    ))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { store.notice = tr("Couldn't confirm subscription") }
+            finally { subscribing = false }
+        }
+    }
     fun choices() {
         val list = streams ?: return
         val heights = list.links.withIndex().filter { it.value.quality in 100..4400 }
@@ -210,13 +245,19 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val pic = about?.avatar ?: v.avatar
                     if (pic != null) Poster(Title(v.channel ?: "", pic, YOUTUBE, pic), 38.dp, 38.dp, Modifier, pic, 19.dp)
-                    else Box(Modifier.size(38.dp).background(Ink.raised, CircleShape), Alignment.Center) { Txt(v.channel?.take(1).orEmpty(), type.label) }
+                    else Box(Modifier.size(38.dp).background(Ink.raised, CircleShape), Alignment.Center) { Txt(ownerName?.take(1).orEmpty(), type.label) }
                     Column(Modifier.weight(1f)) {
-                        Txt(v.channel.orEmpty(), type.label.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium))
+                        Txt(ownerName.orEmpty(), type.label.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium))
                         about?.subs?.let { Txt(it, type.small.copy(color = Ink.mute, fontSize = 12.sp)) }
                     }
-                    Box(Modifier.pressable(18.dp) { full() }.background(Ink.ivory, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Icon(PlayerIcons.full, 16.dp, Ink.base); Txt(tr("Full screen"), type.label.copy(color = Ink.base, fontSize = 13.sp)) }
+                    Box(Modifier.pressable(18.dp) { subscribe() }
+                        .background(if (subscribed) Ink.raised else Ink.pandan, RoundedCornerShape(18.dp))
+                        .padding(horizontal = 14.dp, vertical = 9.dp)) {
+                        Txt(if (subscribing) "…" else tr(if (subscribed) "Subscribed" else "Subscribe"),
+                            type.label.copy(color = if (subscribed) Ink.ivory else Ink.on, fontSize = 13.sp))
+                    }
+                    Box(Modifier.size(36.dp).pressable(18.dp) { full() }.background(Ink.raised, CircleShape), Alignment.Center) {
+                        Icon(PlayerIcons.full, 17.dp, Ink.ivory)
                     }
                 }
             }
