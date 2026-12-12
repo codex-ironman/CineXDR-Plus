@@ -84,12 +84,15 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
     suspend fun youTubeAuth(): Map<String, String>? {
         val c = cookie() ?: return null
         val a = authHeader(c, "https://www.youtube.com") ?: return null
-        return mapOf("Cookie" to c, "Authorization" to a, "X-Goog-AuthUser" to "0", "X-Origin" to "https://www.youtube.com")
+        return mapOf("Cookie" to c, "Authorization" to a, "X-Goog-AuthUser" to "0", "X-Origin" to "https://www.youtube.com", "X-Youtube-Bootstrap-Logged-In" to "true")
     }
+    /** As Google's own pages sign each ask now: a hash for each of its three sign-in cookies that is there (yt-dlp does the same). */
     private fun authHeader(c: String, origin: String = "https://music.youtube.com"): String? {
-        val sid = sapisid(c) ?: return null
+        val jar = c.split(';').map { it.trim() }.associate { it.substringBefore('=') to it.substringAfter('=') }
         val t = platform.now() / 1000
-        return "SAPISIDHASH ${t}_" + sha1Hex("$t $sid $origin")
+        val parts = listOf("SAPISIDHASH" to (jar["SAPISID"] ?: jar["__Secure-3PAPISID"]), "SAPISID1PHASH" to jar["__Secure-1PAPISID"], "SAPISID3PHASH" to jar["__Secure-3PAPISID"])
+            .mapNotNull { (name, v) -> v?.ifEmpty { null }?.let { "$name ${t}_" + sha1Hex("$t $it $origin") } }
+        return parts.joinToString(" ").ifEmpty { null }
     }
 
     private suspend fun post(endpoint: String, extra: JsonObjectBuilder.() -> Unit): JsonObject {
@@ -109,7 +112,7 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
             put("X-YouTube-Client-Name", "67"); put("X-YouTube-Client-Version", "1.20250101.01.00")
             put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
             visitor?.let { put("X-Goog-Visitor-Id", it) }
-            cookie()?.let { c -> put("Cookie", c); authHeader(c)?.let { put("Authorization", it) }; put("X-Goog-AuthUser", "0"); put("X-Origin", "https://music.youtube.com") }
+            cookie()?.let { c -> put("Cookie", c); authHeader(c)?.let { put("Authorization", it) }; put("X-Goog-AuthUser", "0"); put("X-Origin", "https://music.youtube.com"); put("X-Youtube-Bootstrap-Logged-In", "true") }
         }
         val a = withTimeout(20_000) { platform.send("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false", headers, body) }
         if (a.code == 401 && cookie != null) { signOut(); throw MusicError(tr("Your Google sign-in ended. Sign in again")) }
