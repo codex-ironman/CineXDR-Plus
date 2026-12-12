@@ -43,7 +43,7 @@ kotlin {
             // Shared folders (SMB) on a NAS: Apache-2.0, with Bouncy Castle (MIT) for its sign-in.
             implementation("com.hierynomus:smbj:0.14.0")
             // YouTube videos and YouTube Music's sound.
-            implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+            implementation("com.github.teamnewpipe:NewPipeExtractor:v0.26.5")
         }
         commonMain.get().kotlin.srcDir(trackerIds)
         commonMain.dependencies {
