@@ -229,7 +229,7 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
             val to = l.firstOrNull { it.id == p.mediaSource[m.name] } ?: l.firstOrNull()
             s.copy(prefs = p, currentSource = to?.id ?: s.currentSource)
         }
-        if (m != Media.Music) showHome()
+        if (!m.ownPage) showHome()
     }
     /** A source shown in a category or taken out of it, and put first in one. */
     fun showIn(source: Source, m: Media, on: Boolean) { val was = current?.id; setPrefs { it.showIn(source, m, on) }; if (current?.id != was) showHome() }
@@ -897,6 +897,7 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
         if (t.explored) return explore.details(t)
         if (t.source == DIRECT) return Details(t, null, null, emptyList(), null, directData(t.url, null), emptyList(), emptyList())
         if (t.source == LIVE) return Details(t, null, null, emptyList(), null, t.url, emptyList(), emptyList())
+        if (t.source == YOUTUBE) return Details(t, null, null, emptyList(), null, t.url, emptyList(), emptyList())
         if (t.source == TRAILER) return Details(t, null, null, emptyList(), null, t.url, emptyList(), emptyList())
         val source = source(t.source) ?: throw missing(t)
         if (source.addon != null) return addonDetails(t)
@@ -1034,11 +1035,11 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
      * the person's own servers (found at once anyway), nor where a download of it plays.
      */
     suspend fun lastLink(t: Title, data: String): Streams? {
-        if (!prefs.reuseLinks || t.source == DIRECT || t.source == LIVE || t.trailer || t.type == "Live" || source(t.source)?.server != null || downloads.local(t, data) != null) return null
+        if (!prefs.reuseLinks || t.source == DIRECT || t.source == LIVE || t.source == YOUTUBE || t.trailer || t.type == "Live" || source(t.source)?.server != null || downloads.local(t, data) != null) return null
         return lastLinks.of(t.source + "|" + data, prefs.reuseHours)
     }
     fun playedWith(t: Title, data: String, stream: Stream, subtitles: List<Subtitle>) {
-        if (t.source == DIRECT || t.source == LIVE || t.trailer || t.type == "Live" || stream.url.startsWith("file:")) return
+        if (t.source == DIRECT || t.source == LIVE || t.source == YOUTUBE || t.trailer || t.type == "Live" || stream.url.startsWith("file:")) return
         lastLinks.keep(t.source + "|" + data, stream, subtitles.filter { !it.url.startsWith("file:") })
     }
     /** To choose one to download: those asked for early, while fresh (and left there for Play), else asked for now. */
@@ -1081,6 +1082,7 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
     private suspend fun find(t: Title, data: String, own: Boolean = true, heard: ((Stream?, Subtitle?) -> Unit)? = null, quick: Boolean = false): Streams {
         worked.load()
         if (t.source == DIRECT || t.source == LIVE) return directStreams(data)
+        if (t.source == YOUTUBE) return youTubeStreams(platform, trailers, data)
         if (t.trailer) {
             trailerJust?.takeIf { it.first == data && platform.now() - it.second < 60_000 }?.let { trailerJust = null; return it.third }
             return trailers.streams(data)

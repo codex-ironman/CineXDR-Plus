@@ -1,0 +1,337 @@
+package com.cinexdr
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.*
+
+/*
+ * YouTube Music, built in: its home, search, albums, artists and playlists, read from music.youtube.com's own
+ * InnerTube answers (as the web player asks, without signing in), and each song's sound from YouTube (NewPipe's
+ * extractor where the platform has it, else the VR app's audio). How the answers are read follows BitChord
+ * (github.com/kushagrasinghx/BitChord, GPL-3.0), written again for CineXDR+.
+ */
+
+private val ytLax = Json { ignoreUnknownKeys = true }
+private fun JsonElement?.o(k: String): JsonObject? = (this as? JsonObject)?.get(k) as? JsonObject
+private fun JsonElement?.a(k: String): JsonArray? = (this as? JsonObject)?.get(k) as? JsonArray
+private fun JsonElement?.s(k: String): String? = ((this as? JsonObject)?.get(k) as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null }
+/** The words of a "runs" text, joined. */
+private fun JsonObject?.runs(): String = this?.a("runs")?.joinToString("") { it.s("text").orEmpty() }?.trim() ?: this.s("simpleText").orEmpty()
+/** The largest of a list of pictures, asked a size up where Google's address lets it. */
+private fun JsonArray?.best(): String? {
+    val t = this?.mapNotNull { it as? JsonObject }?.maxByOrNull { (it["width"] as? JsonPrimitive)?.intOrNull ?: 0 } ?: return null
+    val url = t.s("url") ?: return null
+    return url.replace(Regex("=w\\d+-h\\d+"), "=w544-h544")
+}
+private fun JsonArray?.square(): Boolean {
+    val t = this?.mapNotNull { it as? JsonObject }?.lastOrNull() ?: return true
+    val w = (t["width"] as? JsonPrimitive)?.intOrNull ?: return true; val h = (t["height"] as? JsonPrimitive)?.intOrNull ?: return true
+    return w == h
+}
+/** Every object under [name] anywhere in [root]. */
+private fun collect(root: JsonElement?, name: String, out: MutableList<JsonObject> = ArrayList()): List<JsonObject> {
+    when (root) {
+        is JsonObject -> { (root[name] as? JsonObject)?.let(out::add); root.values.forEach { collect(it, name, out) } }
+        is JsonArray -> root.forEach { collect(it, name, out) }
+        else -> {}
+    }
+    return out
+}
+private val clock = Regex("^\\d{1,2}(:\\d{2}){1,2}$")
+private fun msOf(text: String?): Long = text?.takeIf { clock.matches(it) }?.split(':')?.fold(0L) { a, b -> a * 60 + (b.toLongOrNull() ?: 0) }?.times(1000) ?: 0L
+private val kindWords = setOf("song", "video", "album", "single", "ep", "playlist", "artist", "episode", "podcast", "profile", "station")
+private val tally = Regex("(?i)^[\\d.,]+[KMB]? (plays|views|subscribers|monthly audience)$")
+
+class YouTubeMusic(private val platform: Platform, private val region: () -> String? = { null }) : MusicSource {
+    override val id = "ytmusic"
+    override val name = "YouTube Music"
+
+    private var visitor: String? = null
+    private suspend fun post(endpoint: String, extra: JsonObjectBuilder.() -> Unit): JsonObject {
+        val body = buildJsonObject {
+            putJsonObject("context") {
+                putJsonObject("client") {
+                    put("clientName", "WEB_REMIX"); put("clientVersion", "1.20250101.01.00")
+                    put("hl", lang()); country()?.let { put("gl", it) }
+                    visitor?.let { put("visitorData", it) }
+                }
+                putJsonObject("user") { put("lockedSafetyMode", false) }
+            }
+            extra()
+        }.toString()
+        val headers = buildMap {
+            put("Content-Type", "application/json"); put("Origin", "https://music.youtube.com"); put("Referer", "https://music.youtube.com/")
+            put("X-YouTube-Client-Name", "67"); put("X-YouTube-Client-Version", "1.20250101.01.00")
+            put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+            visitor?.let { put("X-Goog-Visitor-Id", it) }
+        }
+        val a = withTimeout(20_000) { platform.send("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false", headers, body) }
+        if (!a.ok) throw MusicError(tr("YouTube Music answered {1}", a.code))
+        val o = withContext(Dispatchers.Default) { ytLax.parseToJsonElement(a.text).jsonObject }
+        if (visitor == null) visitor = o.o("responseContext").s("visitorData")
+        return o
+    }
+    private fun lang() = platform.language.substringBefore('-').ifEmpty { "en" }
+    private fun country() = region()?.uppercase()?.takeIf { it.length == 2 }
+
+    // ---- reading the answers ----
+
+    private fun kindOf(browseId: String, pageType: String?): MusicKind? = when {
+        pageType?.contains("ALBUM") == true || browseId.startsWith("MPRE") -> MusicKind.Album
+        pageType?.contains("ARTIST") == true || browseId.startsWith("UC") -> MusicKind.Artist
+        pageType?.contains("PLAYLIST") == true || browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("RD") -> MusicKind.Playlist
+        else -> null
+    }
+
+    /** The artist (and their page) and album in a row's lines. */
+    private class Credits(var artist: String? = null, var artistId: String? = null, var album: String? = null, var albumId: String? = null, val names: MutableList<String> = ArrayList())
+    private fun credits(runs: List<JsonElement>): Credits {
+        val c = Credits()
+        for (r in runs) {
+            val b = r.o("navigationEndpoint").o("browseEndpoint") ?: continue
+            val id = b.s("browseId") ?: continue
+            val type = b.o("browseEndpointContextSupportedConfigs").o("browseEndpointContextMusicConfig").s("pageType")
+            val text = r.s("text") ?: continue
+            when (kindOf(id, type)) {
+                MusicKind.Artist -> { c.names += text; if (c.artistId == null) { c.artist = text; c.artistId = id } }
+                MusicKind.Album -> if (c.albumId == null) { c.album = text; c.albumId = id }
+                else -> {}
+            }
+        }
+        return c
+    }
+
+    /** A song's row (search, an album, a playlist, a shelf), or null where it isn't one that plays. */
+    private fun rowSong(r: JsonObject?, page: Credits? = null): Song? {
+        r ?: return null
+        val videoId = r.o("playlistItemData").s("videoId")
+            ?: r.o("overlay").o("musicItemThumbnailOverlayRenderer").o("content").o("musicPlayButtonRenderer").o("playNavigationEndpoint").o("watchEndpoint").s("videoId")
+            ?: return null
+        val columns = r.a("flexColumns").orEmpty()
+        val title = columns.getOrNull(0).o("musicResponsiveListItemFlexColumnRenderer").o("text").runs()
+        if (title.isBlank()) return null
+        val subRuns = columns.getOrNull(1).o("musicResponsiveListItemFlexColumnRenderer").o("text").a("runs").orEmpty()
+        val parts = subRuns.joinToString("") { it.s("text").orEmpty() }.split(" • ").map { it.trim() }.filter { it.isNotEmpty() }
+        val time = parts.lastOrNull { clock.matches(it) }
+            ?: r.a("fixedColumns").orEmpty().firstNotNullOfOrNull { it.o("musicResponsiveListItemFixedColumnRenderer").o("text").runs().takeIf { t -> clock.matches(t) } }
+        val c = credits(columns.flatMap { it.o("musicResponsiveListItemFlexColumnRenderer").o("text").a("runs").orEmpty() })
+        val plainArtist = parts.firstOrNull { !clock.matches(it) && it.lowercase() !in kindWords && !tally.matches(it) }
+        val art = r.o("thumbnail").o("musicThumbnailRenderer").o("thumbnail").a("thumbnails")
+        val isVideo = parts.firstOrNull()?.lowercase() == "video"
+        return Song(
+            id = videoId, title = title, source = id,
+            artist = c.names.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: plainArtist ?: page?.artist,
+            artistId = c.artistId ?: page?.artistId, album = c.album ?: page?.album, albumId = c.albumId ?: page?.albumId,
+            art = art.best(), ms = msOf(time), keepable = true,
+            genre = if (isVideo || !art.square()) "video" else null,
+        )
+    }
+
+    /** A card: an album, artist or playlist to open, or a song to play. */
+    private fun card(r: JsonObject?): Pair<MusicItem?, Song?>? {
+        r ?: return null
+        val title = r.o("title").runs().ifBlank { return null }
+        val nav = r.o("navigationEndpoint")
+        val browse = nav.o("browseEndpoint")
+        val browseId = browse.s("browseId")
+        val art = r.o("thumbnailRenderer").o("musicThumbnailRenderer").o("thumbnail").a("thumbnails").best()
+        val sub = r.o("subtitle").runs().ifBlank { null }
+        val videoId = nav.o("watchEndpoint").s("videoId") ?: browseId?.takeIf { it.startsWith("MPED") }?.removePrefix("MPED")
+        if (browseId != null && !browseId.startsWith("MPED")) {
+            val kind = kindOf(browseId, browse.o("browseEndpointContextSupportedConfigs").o("browseEndpointContextMusicConfig").s("pageType")) ?: return null
+            return MusicItem(kind, browseId, title, id, sub, art) to null
+        }
+        if (videoId != null) {
+            val c = credits(r.o("subtitle").a("runs").orEmpty())
+            val artist = c.names.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: sub?.split(" • ")?.firstOrNull { it.lowercase() !in kindWords && !tally.matches(it) }
+            return null to Song(videoId, title, id, artist, c.artistId, c.album, c.albumId, art, keepable = true)
+        }
+        return null
+    }
+
+    /** An artist with no song beside them (a chart's "Top artists"). */
+    private fun artistRow(r: JsonObject?): MusicItem? {
+        val b = r?.o("navigationEndpoint").o("browseEndpoint") ?: return null
+        val idd = b.s("browseId")?.takeIf { it.startsWith("UC") } ?: return null
+        val name = r.a("flexColumns")?.getOrNull(0).o("musicResponsiveListItemFlexColumnRenderer").o("text").runs().ifBlank { return null }
+        return MusicItem(MusicKind.Artist, idd, name, id, r.a("flexColumns")?.getOrNull(1).o("musicResponsiveListItemFlexColumnRenderer").o("text").runs().ifBlank { null },
+            r.o("thumbnail").o("musicThumbnailRenderer").o("thumbnail").a("thumbnails").best())
+    }
+
+    private fun shelvesOf(sections: List<JsonElement>): List<MusicShelf> = sections.mapNotNull { section ->
+        section.o("musicCarouselShelfRenderer")?.let { car ->
+            val title = car.o("header").o("musicCarouselShelfBasicHeaderRenderer").o("title").runs().ifBlank { tr("For you") }
+            val songs = ArrayList<Song>(); val items = ArrayList<MusicItem>()
+            for (c in car.a("contents").orEmpty()) {
+                card(c.o("musicTwoRowItemRenderer"))?.let { (i, s) -> i?.let(items::add); s?.let(songs::add) }
+                    ?: rowSong(c.o("musicResponsiveListItemRenderer"))?.let(songs::add)
+                    ?: artistRow(c.o("musicResponsiveListItemRenderer"))?.let(items::add)
+            }
+            if (songs.isEmpty() && items.isEmpty()) null
+            else MusicShelf(title, songs, items, round = items.isNotEmpty() && items.all { it.kind == MusicKind.Artist })
+        } ?: section.o("musicShelfRenderer")?.let { shelf ->
+            val songs = shelf.a("contents").orEmpty().mapNotNull { rowSong(it.o("musicResponsiveListItemRenderer")) }
+            if (songs.isEmpty()) null else MusicShelf(shelf.o("title").runs().ifBlank { tr("For you") }, songs)
+        }
+    }
+
+    private fun tabSections(o: JsonObject) = o.o("contents").o("singleColumnBrowseResultsRenderer").a("tabs")?.firstOrNull()
+        .o("tabRenderer").o("content").o("sectionListRenderer").a("contents").orEmpty()
+
+    // ---- what Music asks ----
+
+    override suspend fun home(): List<MusicShelf> {
+        val o = post("browse") { put("browseId", "FEmusic_home") }
+        val shelves = shelvesOf(tabSections(o)).toMutableList()
+        // A second helping of home, as YouTube Music gives it on scrolling.
+        val token = o.o("contents").o("singleColumnBrowseResultsRenderer").a("tabs")?.firstOrNull()
+            .o("tabRenderer").o("content").o("sectionListRenderer").a("continuations")?.firstOrNull().o("nextContinuationData").s("continuation")
+        if (token != null) runCatching {
+            val more = post("browse") { put("continuation", token) }
+            shelves += shelvesOf(more.o("continuationContents").o("sectionListContinuation").a("contents").orEmpty())
+        }
+        return shelves
+    }
+
+    override suspend fun search(query: String): MusicFound {
+        val o = post("search") { put("query", query) }
+        val tracks = ArrayList<Song>(); val albums = ArrayList<MusicItem>(); val artists = ArrayList<MusicItem>(); val playlists = ArrayList<MusicItem>()
+        // The top result's card first.
+        for (top in collect(o, "musicCardShelfRenderer")) {
+            val title = top.o("title").runs()
+            val nav = top.o("title").a("runs")?.firstOrNull().o("navigationEndpoint")
+            val browse = nav.o("browseEndpoint")
+            val art = top.o("thumbnail").o("musicThumbnailRenderer").o("thumbnail").a("thumbnails").best()
+            val sub = top.o("subtitle").runs().ifBlank { null }
+            val vid = nav.o("watchEndpoint").s("videoId")
+            if (vid != null) tracks += Song(vid, title, id, credits(top.o("subtitle").a("runs").orEmpty()).artist ?: sub?.split(" • ")?.getOrNull(1), art = art, keepable = true)
+            browse?.s("browseId")?.let { b ->
+                when (kindOf(b, browse.o("browseEndpointContextSupportedConfigs").o("browseEndpointContextMusicConfig").s("pageType"))) {
+                    MusicKind.Artist -> artists += MusicItem(MusicKind.Artist, b, title, id, sub, art)
+                    MusicKind.Album -> albums += MusicItem(MusicKind.Album, b, title, id, sub, art)
+                    MusicKind.Playlist -> playlists += MusicItem(MusicKind.Playlist, b, title, id, sub, art)
+                    else -> {}
+                }
+            }
+            collect(top.a("contents"), "musicResponsiveListItemRenderer").mapNotNullTo(tracks) { rowSong(it) }
+        }
+        for (shelf in collect(o, "musicShelfRenderer")) for (row in shelf.a("contents").orEmpty()) {
+            val r = row.o("musicResponsiveListItemRenderer") ?: continue
+            rowSong(r)?.let { if (it.genre != "video" || tracks.size < 3) tracks += it; continue }
+            val b = r.o("navigationEndpoint").o("browseEndpoint") ?: continue
+            val bid = b.s("browseId") ?: continue
+            val name = r.a("flexColumns")?.getOrNull(0).o("musicResponsiveListItemFlexColumnRenderer").o("text").runs().ifBlank { continue }
+            val sub = r.a("flexColumns")?.getOrNull(1).o("musicResponsiveListItemFlexColumnRenderer").o("text").runs().ifBlank { null }
+            val art = r.o("thumbnail").o("musicThumbnailRenderer").o("thumbnail").a("thumbnails").best()
+            when (kindOf(bid, b.o("browseEndpointContextSupportedConfigs").o("browseEndpointContextMusicConfig").s("pageType"))) {
+                MusicKind.Artist -> artists += MusicItem(MusicKind.Artist, bid, name, id, sub, art)
+                MusicKind.Album -> albums += MusicItem(MusicKind.Album, bid, name, id, sub, art)
+                MusicKind.Playlist -> playlists += MusicItem(MusicKind.Playlist, bid, name, id, sub, art)
+                else -> {}
+            }
+        }
+        return MusicFound(tracks.distinctBy { it.id }, albums.distinctBy { it.id }, artists.distinctBy { it.id }, playlists.distinctBy { it.id })
+    }
+
+    override suspend fun page(item: MusicItem): MusicPage {
+        val browseId = if (item.kind == MusicKind.Playlist && !item.id.startsWith("VL") && !item.id.startsWith("RD")) "VL" + item.id else item.id
+        val o = post("browse") { put("browseId", browseId) }
+        return when (item.kind) {
+            MusicKind.Artist -> artistPage(item, o)
+            else -> listPage(item, o)
+        }
+    }
+
+    private fun headerOf(o: JsonObject): JsonObject? = o.o("header").let { h -> h.o("musicImmersiveHeaderRenderer") ?: h.o("musicVisualHeaderRenderer") ?: h.o("musicDetailHeaderRenderer") ?: h.o("musicResponsiveHeaderRenderer") }
+        ?: collect(o.o("contents"), "musicResponsiveHeaderRenderer").firstOrNull()
+
+    private fun artistPage(item: MusicItem, o: JsonObject): MusicPage {
+        val h = headerOf(o)
+        val name = h.o("title").runs().ifBlank { item.name }
+        val credit = Credits(artist = name, artistId = item.id)
+        val sections = tabSections(o)
+        val songs = sections.flatMap { s -> s.o("musicShelfRenderer")?.a("contents").orEmpty().mapNotNull { rowSong(it.o("musicResponsiveListItemRenderer"), credit) } }
+        val albums = ArrayList<MusicItem>(); val playlists = ArrayList<MusicItem>()
+        for (s in sections) {
+            val car = s.o("musicCarouselShelfRenderer") ?: continue
+            for (c in car.a("contents").orEmpty()) card(c.o("musicTwoRowItemRenderer"))?.first?.let { if (it.kind == MusicKind.Album) albums += it else if (it.kind == MusicKind.Playlist) playlists += it }
+        }
+        val banner = h.o("thumbnail").o("musicThumbnailRenderer").o("thumbnail").a("thumbnails").best()
+            ?: h.o("foregroundThumbnail").o("musicThumbnailRenderer").o("thumbnail").a("thumbnails").best()
+        val about = h.o("description").runs().ifBlank { null }
+        return MusicPage(item.copy(name = name, art = item.art ?: banner), songs, about, null, albums.distinctBy { it.id }, playlists.distinctBy { it.id }, banner)
+    }
+
+    private suspend fun listPage(item: MusicItem, o: JsonObject): MusicPage {
+        val h = headerOf(o)
+        val title = h.o("title").runs().ifBlank { item.name }
+        val subRuns = (h.o("straplineTextOne").a("runs") ?: h.o("subtitle").a("runs")).orEmpty()
+        val c = credits(subRuns)
+        val page = Credits(artist = c.names.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: h.o("straplineTextOne").runs().ifBlank { null }, artistId = c.artistId,
+            album = if (item.kind == MusicKind.Album) title else null, albumId = if (item.kind == MusicKind.Album) item.id else null)
+        val art = (h.o("thumbnail").o("musicThumbnailRenderer").o("thumbnail").a("thumbnails")
+            ?: h.o("thumbnail").o("croppedSquareThumbnailRenderer").o("thumbnail").a("thumbnails")).best() ?: item.art
+        val rows = collect(o.o("contents"), "musicResponsiveListItemRenderer").toMutableList()
+        // Long playlists come in parts.
+        var token = collect(o.o("contents"), "continuationItemRenderer").firstOrNull().o("continuationEndpoint").o("continuationCommand").s("token")
+        var rounds = 0
+        while (token != null && rounds++ < 6) {
+            val more = runCatching { post("browse") { put("continuation", token) } }.getOrNull() ?: break
+            rows += collect(more, "musicResponsiveListItemRenderer")
+            token = collect(more, "continuationItemRenderer").firstOrNull().o("continuationEndpoint").o("continuationCommand").s("token")
+        }
+        val songs = rows.mapNotNull { rowSong(it, page) }.map { if (it.art == null && item.kind == MusicKind.Album) it.copy(art = art) else it }.distinctBy { it.id }
+        val year = subRuns.joinToString("") { it.s("text").orEmpty() }.let { Regex("\\b(19|20)\\d{2}\\b").find(it)?.value?.toIntOrNull() }
+        val about = h.o("description").o("musicDescriptionShelfRenderer").o("description").runs().ifBlank { null } ?: h.o("description").runs().ifBlank { null }
+        return MusicPage(item.copy(name = title, art = art, sub = page.artist ?: item.sub), songs, about, year, banner = art)
+    }
+
+    override suspend fun stream(t: Song): MusicStream {
+        platform.youTube(t.id, audioOnly = true)?.audio?.let { return MusicStream(it.url, it.headers) }
+        return vrAudio(t.id) ?: throw MusicError(tr("This song can't be played now"))
+    }
+
+    override suspend fun keep(t: Song): MusicStream? = runCatching { stream(t) }.getOrNull()
+
+    /** The sound file the VR app is given, which needs no deciphering. */
+    private suspend fun vrAudio(videoId: String): MusicStream? = try {
+        val agent = "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+        val body = buildJsonObject {
+            put("videoId", videoId)
+            putJsonObject("context") { putJsonObject("client") { put("clientName", "ANDROID_VR"); put("clientVersion", "1.62.27"); put("deviceModel", "Quest 3"); put("androidSdkVersion", 32); put("osName", "Android"); put("osVersion", "12L"); put("hl", "en") } }
+        }.toString()
+        val a = withTimeout(15_000) { platform.send("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", mapOf("Content-Type" to "application/json", "User-Agent" to agent), body) }
+        val f = ytLax.parseToJsonElement(a.text).jsonObject.o("streamingData").a("adaptiveFormats").orEmpty().mapNotNull { it as? JsonObject }
+            .filter { it.s("mimeType")?.startsWith("audio/") == true && it.s("url") != null }
+            .maxByOrNull { (it["bitrate"] as? JsonPrimitive)?.intOrNull ?: 0 }
+        f?.s("url")?.let { MusicStream(it, mapOf("User-Agent" to agent)) }
+    } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+
+    /** The song's words: YouTube Music's own lyrics tab, else none (the app's lyrics finder looks elsewhere). */
+    override suspend fun lyrics(t: Song): String? = try {
+        val next = post("next") { put("videoId", t.id); put("isAudioOnly", true) }
+        val tab = collect(next, "tabRenderer").firstNotNullOfOrNull { tr -> tr.o("endpoint").o("browseEndpoint").s("browseId")?.takeIf { it.startsWith("MPLY") } }
+        tab?.let { b -> collect(post("browse") { put("browseId", b) }, "musicDescriptionShelfRenderer").firstOrNull().o("description").runs().ifBlank { null } }
+    } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+
+    /** What plays after [t], as YouTube Music's radio gives it ("up next"). */
+    suspend fun upNext(t: Song): List<Song> = try {
+        val next = post("next") { put("videoId", t.id); put("playlistId", "RDAMVM" + t.id); put("isAudioOnly", true) }
+        collect(next, "playlistPanelVideoRenderer").mapNotNull { r ->
+            val vid = r.s("videoId") ?: return@mapNotNull null
+            val c = credits(r.o("longBylineText").a("runs").orEmpty())
+            Song(vid, r.o("title").runs(), id, c.names.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: r.o("shortBylineText").runs().ifBlank { null }, c.artistId, c.album, c.albumId,
+                r.o("thumbnail").a("thumbnails").best(), msOf(r.o("lengthText").runs()), keepable = true)
+        }.filter { it.id != t.id }
+    } catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() }
+}
+
+/** A file of a YouTube video, and how it is asked for. */
+data class YouTubeFile(val url: String, val headers: Map<String, String> = emptyMap(), val mime: String? = null, val lang: String? = null)
+/** What NewPipe's extractor finds for a YouTube video: its sound, each size of its picture, a live stream's address. */
+data class YouTubeMedia(
+    val title: String?, val channel: String?, val art: String?, val ms: Long,
+    val audio: YouTubeFile?, val videos: List<Stream>, val live: String?, val subtitles: List<YouTubeFile> = emptyList(),
+)

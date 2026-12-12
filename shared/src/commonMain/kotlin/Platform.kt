@@ -133,6 +133,8 @@ interface Platform {
     fun personWaits(on: Boolean) {}
     /** Asks, with [body] as JSON where there is one. Any answer is an answer. */
     suspend fun send(url: String, headers: Map<String, String>, body: String?, method: String? = null): Answer
+    /** A YouTube video's streams, as NewPipe's extractor finds them; null where this platform has no extractor. */
+    suspend fun youTube(id: String, audioOnly: Boolean = false): YouTubeMedia? = null
     fun socket(url: String, onText: (String) -> Unit, onEnd: (code: Int) -> Unit): Socket
     /** Kept where other apps can't read it. */
     suspend fun secret(name: String): String?

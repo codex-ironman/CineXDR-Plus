@@ -17,7 +17,7 @@ class MusicStore(private val store: Store) {
     private fun plugins(): List<MusicSource> = store.saved.musicPlugins.map { p -> made[p.id]?.takeIf { it.first == p }?.second ?: ScriptSource(runner, p).also { made[p.id] = p to it } }
     val sources = MusicSources(store.platform, { store.saved.servers }, { deviceCountry() }, ::plugins)
     /** The source Music's home shows, by id; [LIBRARY] for the person's own music. */
-    var shown by mutableStateOf(Audius.ID)
+    var shown by mutableStateOf("ytmusic")
     /** Each source's rows, once loaded. */
     val rows = mutableStateMapOf<String, List<MusicShelf>>()
     val errors = mutableStateMapOf<String, String>()

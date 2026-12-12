@@ -35,6 +35,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
@@ -407,6 +409,9 @@ fun MusicPageScreen(screen: Screen.MusicOf, nav: Nav) {
                     else Art(shown.name, page?.banner?.takeIf { !artist } ?: shown.art, size, round = artist)
                 }
                 val on = m.saved.follows(shown.copy(kind = kind))
+                // An artist on a phone: their picture across the top, their name on it, and big round buttons, as BitChord has it.
+                if (artist && !LocalWide.current) { ArtistHero(shown.name, page?.banner ?: shown.art, page?.about, songs.isNotEmpty(), on,
+                    play = { m.player.play(songs, 0, from = shown) }, shuffle = { m.player.play(songs, 0, shuffle = true, from = shown) }, follow = { m.follow(shown.copy(kind = kind, id = item.id)) }); return@item }
                 PageHead(cover, kind.label, shown.name, listOfNotNull(shown.sub, page?.year?.toString(), counted(songs.size, "track").takeIf { page != null && !artist }).joinToString(" · "), page?.about, edge,
                     play = { m.player.play(songs, 0, from = shown) }, canPlay = songs.isNotEmpty()) {
                     if (artist) Box(Modifier.pressable(18.dp) { m.follow(shown.copy(kind = kind, id = item.id)) }.border(1.dp, Ink.ivory.copy(alpha = if (on) .25f else .6f), RoundedCornerShape(18.dp)).height(34.dp).padding(horizontal = 16.dp), Alignment.Center) { Txt(if (on) tr("Following") else tr("Follow"), type.small.copy(color = Ink.ivory)) }
@@ -426,6 +431,29 @@ fun MusicPageScreen(screen: Screen.MusicOf, nav: Nav) {
             if (page != null && page.playlists.isNotEmpty()) item { MusicRow(MusicShelf(tr("Playlists"), items = page.playlists), edge, nav) }
         }
         BackBar(nav, list)
+    }
+}
+
+/** An artist's page on a phone: their picture edge to edge, their name over its foot, shuffle, play and follow. */
+@Composable
+private fun ArtistHero(name: String, art: String?, about: String?, canPlay: Boolean, following: Boolean, play: () -> Unit, shuffle: () -> Unit, follow: () -> Unit) {
+    val type = LocalType.current
+    val colour = rememberCoverColour(art).value.let { if (it == Ink.base) Color(0xFF1C1C22) else it }
+    Column(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val w = maxWidth
+            Box(Modifier.size(w, w)) {
+                if (art != null) Poster(Title(name, art, "music", art), w, w, Modifier, art, 0.dp) else Box(Modifier.fillMaxSize().background(Ink.raised))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .3f), .25f to Color.Transparent, .6f to Color.Transparent, 1f to colour)))
+                Txt(name, type.hero.copy(fontSize = 46.sp, lineHeight = 48.sp, fontWeight = FontWeight.Black, color = Color.White), Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 14.dp), maxLines = 2)
+            }
+        }
+        Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(colour, Color.Transparent))).padding(vertical = 14.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+            Box(Modifier.size(54.dp).background(Color.White.copy(alpha = .12f), CircleShape).pressable(27.dp, onClick = shuffle), Alignment.Center) { Icon(MusicIcons.shuffle, 22.dp, Color.White) }
+            Box(Modifier.size(84.dp).background(if (canPlay) Color.White else Color.White.copy(alpha = .4f), CircleShape).pressable(42.dp) { if (canPlay) play() }, Alignment.Center) { Icon(Icons.play, 36.dp, Color.Black) }
+            Box(Modifier.size(54.dp).background(Color.White.copy(alpha = .12f), CircleShape).pressable(27.dp, onClick = follow), Alignment.Center) { Icon(if (following) MusicIcons.heart else MusicIcons.heartLine, 22.dp, Color.White) }
+        }
+        about?.takeIf { it.isNotBlank() }?.let { Txt(it, type.body.copy(color = Ink.ivory.copy(alpha = .75f)), Modifier.padding(horizontal = 20.dp, vertical = 6.dp), maxLines = 3) }
     }
 }
 
@@ -545,6 +573,8 @@ fun NowPlayingScreen(modifier: Modifier = Modifier) {
     var part by remember { mutableStateOf(NowPart.Cover) }
     store.platform.BackHandler(true) { if (part != NowPart.Cover && !wide) part = NowPart.Cover else p.open = false }
     val nav = remember { NavHolder.nav }
+    // On a phone the cover fills the top of the screen, edge to edge, as BitChord (and Apple Music) show it.
+    if (!wide && part == NowPart.Cover) return NowFull(s, modifier, nav) { part = it }
     Box(modifier.fillMaxSize().coverLight(s.title, s.art, .95f)) {
         Column(Modifier.fillMaxSize().clearOfTop().navigationBarsPadding().padding(horizontal = if (wide) 40.dp else 22.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
@@ -600,6 +630,96 @@ fun NowPlayingScreen(modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/**
+ * Now Playing on a phone, after BitChord's (github.com/kushagrasinghx/BitChord, GPL-3.0): the cover from edge to edge,
+ * fading into its own colour; the song's name with a star and more beside it; the line being sung; a hairline of where it
+ * is; and big bare buttons.
+ */
+@Composable
+private fun NowFull(s: Song, modifier: Modifier, nav: Nav?, show: (NowPart) -> Unit) {
+    val store = LocalStore.current; val p = store.music.player; val type = LocalType.current; val m = store.music
+    val colour = rememberCoverColour(s.art).value.let { if (it == Ink.base) Color(0xFF1C1C22) else it }
+    var lyrics by remember(s.key) { mutableStateOf<Lyrics?>(null) }
+    LaunchedEffect(s.key) { lyrics = runCatching { m.lyrics.of(s) }.getOrNull() }
+    val line = lyrics?.takeIf { it.timed }?.let { l -> l.lineAt(p.positionMs + 300).takeIf { it >= 0 }?.let { l.lines[it].second } }
+    Box(modifier.fillMaxSize().background(Brush.verticalGradient(listOf(colour, colour, lerp(colour, Color.Black, .55f))))) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val w = maxWidth
+            Box(Modifier.size(w, w * 1.08f)) {
+                if (s.art != null) Poster(Title(s.title, s.art, "music", s.art), w, w * 1.08f, Modifier, s.art, 0.dp)
+                else Box(Modifier.fillMaxSize().background(Ink.raised), Alignment.Center) { Icon(MusicIcons.note, 64.dp, Ink.mute) }
+                // Dark at the top, for the words over it; its colour below, so the cover runs into the page.
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .35f), .22f to Color.Transparent, .55f to Color.Transparent, 1f to colour)))
+            }
+        }
+        Column(Modifier.fillMaxSize().clearOfTop().navigationBarsPadding().padding(horizontal = 24.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Tap(Icons.down, size = 26.dp) { p.open = false }
+                Txt(p.queue.from?.let { tr("Playing from {1}", it.name) } ?: tr("Now playing"), type.small.copy(textAlign = TextAlign.Center, color = Color.White.copy(alpha = .9f), fontWeight = FontWeight.SemiBold), Modifier.weight(1f), maxLines = 1)
+                Spacer(Modifier.width(26.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Txt(s.title, type.title.copy(fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, color = Color.White), maxLines = 2)
+                    Txt(s.artist ?: if (s.live) tr("Live") else "", type.body.copy(color = Color.White.copy(alpha = .62f), fontSize = 19.sp),
+                        Modifier.then(if (s.artistId != null) Modifier.pressable(8.dp) { p.open = false; nav?.push(Screen.MusicOf(MusicItem(MusicKind.Artist, s.artistId, s.artist ?: s.title, s.source))) } else Modifier), maxLines = 1)
+                }
+                val liked = m.saved.likes(s)
+                Box(Modifier.size(44.dp).background(Color.White.copy(alpha = .14f), CircleShape).pressable(22.dp) { m.like(s) }, Alignment.Center) { Icon(if (liked) MusicIcons.heart else MusicIcons.heartLine, 21.dp, Color.White) }
+                Box(Modifier.size(44.dp).background(Color.White.copy(alpha = .14f), CircleShape).pressable(22.dp) { nav?.let { n -> songSheet(store, n, s) } }, Alignment.Center) { Icon(MusicIcons.dots, 21.dp, Color.White) }
+            }
+            // The line being sung, as a way into the words.
+            if (line != null) Row(Modifier.fillMaxWidth().padding(top = 18.dp).pressable(8.dp) { show(NowPart.Lyrics) }, verticalAlignment = Alignment.CenterVertically) {
+                Txt(line.ifEmpty { "♪" }, type.body.copy(color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold), Modifier.weight(1f, fill = false), maxLines = 1)
+                Txt("  ›", type.body.copy(color = Color.White.copy(alpha = .7f), fontSize = 17.sp))
+            }
+            Box(Modifier.padding(top = if (line != null) 10.dp else 22.dp)) { ThinBar(p.positionMs, p.durationMs, s.live) { p.seek(it) } }
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+                    Box(Modifier.size(64.dp).pressable(32.dp) { p.previous() }, Alignment.Center) { Icon(Icons.previous, 40.dp, Color.White) }
+                    Box(Modifier.size(80.dp).pressable(40.dp) { p.toggle() }, Alignment.Center) {
+                        if (p.buffering && p.playing) Busy(Modifier.width(40.dp)) else Icon(if (p.playing) Icons.pause else Icons.play, 52.dp, Color.White)
+                    }
+                    Box(Modifier.size(64.dp).pressable(32.dp) { p.next() }, Alignment.Center) { Icon(Icons.next, 40.dp, Color.White) }
+                }
+                Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Tap(MusicIcons.shuffle, p.queue.shuffled, 20.dp) { p.shuffle() }
+                    Tap(MusicIcons.words, false, 20.dp, said = tr("Words")) { show(NowPart.Lyrics) }
+                    Tap(MusicIcons.queue, false, 20.dp, said = tr("Queue")) { show(NowPart.Queue) }
+                    Tap(if (p.queue.repeat == Repeat.One) MusicIcons.repeatOne else MusicIcons.repeat, p.queue.repeat != Repeat.Off, 20.dp) { p.repeat() }
+                }
+            }
+        }
+    }
+}
+
+/** A hairline of where in the song, its time gone at one end and its time left at the other. */
+@Composable
+private fun ThinBar(position: Long, duration: Long, live: Boolean, onSeek: (Long) -> Unit) {
+    val type = LocalType.current
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val part = dragging ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) { Column(Modifier.fillMaxWidth()) {
+        Canvas(Modifier.fillMaxWidth().height(22.dp).pointerInput(live, duration) {
+            if (live || duration <= 0) return@pointerInput
+            detectTapGestures { o -> onSeek((o.x / size.width * duration).toLong()) }
+        }.pointerInput(live, duration) {
+            if (live || duration <= 0) return@pointerInput
+            detectDragGestures(onDragStart = { o -> dragging = (o.x / size.width).coerceIn(0f, 1f) }, onDragEnd = { dragging?.let { onSeek((it * duration).toLong()) }; dragging = null }, onDragCancel = { dragging = null }) { c, _ -> dragging = (c.position.x / size.width).coerceIn(0f, 1f) }
+        }) {
+            val y = size.height / 2; val h = (if (dragging != null) 9 else 6).dp.toPx()
+            drawRoundRect(Color.White.copy(alpha = .25f), Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h / 2))
+            if (!live) drawRoundRect(Color.White, Offset(0f, y - h / 2), Size(size.width * part, h), CornerRadius(h / 2))
+        }
+        Row(Modifier.fillMaxWidth()) {
+            val at = dragging?.let { (it * duration).toLong() } ?: position
+            Txt(if (live) tr("Live") else length(at), type.small.copy(color = Color.White.copy(alpha = .6f), fontSize = 12.sp), Modifier.weight(1f))
+            if (!live && duration > 0) Txt("-" + length((duration - at).coerceAtLeast(0)), type.small.copy(color = Color.White.copy(alpha = .6f), fontSize = 12.sp))
+        }
+    } }
 }
 
 /** Where Now Playing finds the app's Nav (it lies over every page). */

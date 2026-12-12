@@ -66,6 +66,7 @@ actual fun pictureShader(bitmap: ImageBitmap, matrix: androidx.compose.ui.graphi
 private const val AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36"
 
 class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Platform {
+    override suspend fun youTube(id: String, audioOnly: Boolean): YouTubeMedia? = NewPipeYouTube.media(id, audioOnly)
     // Before the first client is made: each keeps the way to a proxy there was then.
     init { Proxies.install() }
     override val isTv = Probe.on(16) || context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||

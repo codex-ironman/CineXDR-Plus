@@ -195,9 +195,22 @@ class MusicPlayer(
         return (source(s.source) ?: throw MusicError(tr("Its source is not here"))).stream(s)
     }
 
+    /** YouTube Music's radio: as the last song of the queue starts, what YouTube Music plays after it is added. */
+    private var extending: Job? = null
+    private fun extend(s: Song) {
+        if (queue.at < queue.songs.size - 1 || queue.repeat != Repeat.Off || extending?.isActive == true) return
+        extending = scope.launch {
+            val yt = source(s.source) as? YouTubeMusic ?: return@launch
+            val have = queue.songs.map { it.id }.toSet()
+            val more = yt.upNext(s).filter { it.id !in have }.take(25)
+            if (queue.now == s && more.isNotEmpty()) queue.songs.addAll(more)
+        }
+    }
+
     private fun start(i: Int, startMs: Long) {
         queue.go(i)
         val s = queue.now ?: return
+        extend(s)
         job?.cancel(); following = null
         failed = null; positionMs = startMs; durationMs = s.ms; buffering = true; playing = true
         val a = audio ?: run { failed = tr("Music can't be played on this device yet"); playing = false; buffering = false; return }

@@ -66,6 +66,7 @@ internal fun computerPlaces(os: String, home: File, own: File, chosen: List<Stri
 
 /** The engine runs beside the app, as its own java process, so a source can't freeze the window. */
 class DesktopPlatform(private val dir: File, private val engineJars: File, private val scope: CoroutineScope) : Platform {
+    override suspend fun youTube(id: String, audioOnly: Boolean): YouTubeMedia? = NewPipeYouTube.media(id, audioOnly)
     override val isTv = false
     override val lowMemory = false
     // Before the first client is made: each keeps the way to a proxy there was then.

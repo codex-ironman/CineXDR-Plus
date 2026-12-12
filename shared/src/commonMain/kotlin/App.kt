@@ -444,13 +444,13 @@ private fun Tabs(nav: Nav, wide: Boolean, kept: SaveableStateHolder) {
     // Downloads live in the Library: a tab of their own no more.
     LaunchedEffect(nav.tab) { if (nav.tab == Tab.Downloads) nav.showDownloads() }
     // Music has nothing in Explore (its own page browses): no Explore there, and none left open.
-    val music = store.prefs.mediaNow == Media.Music
+    val music = store.prefs.mediaNow.ownPage
     val shownTabs = store.prefs.tabs(store.platform.mobile).filter { !(music && it == Tab.Explore) }
     LaunchedEffect(music, nav.tab) { if (music && nav.tab == Tab.Explore) nav.tab = Tab.Home }
     // A tab opened comes in as a wave; not the one there was, come back to from a page.
     val page = @Composable { tab: Tab -> Arrives(tab, { p -> p == null || p.on || !p.fresh }) { kept.SaveableStateProvider(tab.name) {
         when (tab) {
-            Tab.Home -> if (store.prefs.mediaNow == Media.Music) MusicScreen(nav) else HomeScreen(nav)
+            Tab.Home -> when (store.prefs.mediaNow) { Media.Music -> MusicScreen(nav); Media.YouTube -> YouTubeScreen(nav); else -> HomeScreen(nav) }
             Tab.Explore -> ExploreScreen(nav)
             Tab.Music -> MusicScreen(nav)
             Tab.Search -> SearchScreen(nav)
@@ -459,7 +459,7 @@ private fun Tabs(nav: Nav, wide: Boolean, kept: SaveableStateHolder) {
         }
     } } }
     val content = @Composable { page(nav.tab) }
-    val root = if (nav.tab == Tab.Home && store.prefs.mediaNow != Media.Music || nav.tab == Tab.Explore) Modifier.fillMaxSize().ambient(light) else Modifier.fillMaxSize().ground()
+    val root = if (nav.tab == Tab.Home && !store.prefs.mediaNow.ownPage || nav.tab == Tab.Explore) Modifier.fillMaxSize().ambient(light) else Modifier.fillMaxSize().ground()
     Box { if (wide) Row(root) {
         // Clear of the side a phone on its side has its camera and rounded corner on: there, the dock was half under them, and hard to press.
         BoxWithConstraints(Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))) {

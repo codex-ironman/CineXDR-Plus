@@ -77,6 +77,7 @@ interface MusicSource {
 
 /** The sources there are: the built-in ones, the person's servers, and any added from a list. */
 class MusicSources(private val platform: Platform, private val servers: () -> List<MediaServer>, private val country: () -> String?, private val plugins: () -> List<MusicSource> = { emptyList() }) {
+    val youtube = YouTubeMusic(platform, country)
     val audius = Audius(platform)
     val radio = RadioBrowser(platform, country)
     private val made = HashMap<String, Pair<String, Subsonic>>()
@@ -86,10 +87,10 @@ class MusicSources(private val platform: Platform, private val servers: () -> Li
     fun adding(s: MusicSource) { added[s.id] = s }
     fun removing(id: String) { added.remove(id) }
 
-    suspend fun all(): List<MusicSource> = listOf(audius, radio) + servers().filter { it.kind == ServerKind.Subsonic }.map { subsonic(it) } + added.values + plugins()
+    suspend fun all(): List<MusicSource> = listOf(youtube, audius, radio) + servers().filter { it.kind == ServerKind.Subsonic }.map { subsonic(it) } + added.values + plugins()
 
     suspend fun of(id: String): MusicSource? = when (id) {
-        audius.id -> audius; radio.id -> radio
+        youtube.id -> youtube; audius.id -> audius; radio.id -> radio
         else -> added[id] ?: plugins().firstOrNull { it.id == id } ?: servers().firstOrNull { it.kind == ServerKind.Subsonic && Subsonic.idOf(it) == id }?.let { subsonic(it) }
     }
 

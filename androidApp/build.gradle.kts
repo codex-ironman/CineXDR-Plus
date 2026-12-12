@@ -24,7 +24,7 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 dependencies {
     implementation(project(":shared")); implementation(project(":engine-android"))
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     // TorrServer (GPL-3.0), where tools/torrserver.sh put it: torrents play with peers only where it is in the app.
     rootProject.file(".deps/torrserver/torrserver.aar").takeIf { it.exists() }?.let { implementation(files(it)) }
 }

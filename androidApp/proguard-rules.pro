@@ -18,3 +18,15 @@
 # extension's own renamed classes, and as an extension's DEX asks the app first, it was given ours: IndStream failed
 # with "No field a of type Lxh; in class Lxh;… declaration of 'xh' appears in …base.apk".
 -repackageclasses 'com.cinexdr.r8'
+
+# NewPipe's extractor (YouTube) and the JavaScript engine it deciphers with.
+-keep class org.schabi.newpipe.extractor.** { *; }
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.** { *; }
+-dontwarn org.mozilla.javascript.**
+-dontwarn org.mozilla.classfile.**
+-dontwarn javax.script.**
+-dontwarn java.beans.**
+-dontwarn jdk.dynalink.**
+-dontwarn org.jsoup.**
+-dontwarn com.google.re2j.**

@@ -33,3 +33,8 @@ Portal kholo → admin ID/password se login → **Users** (naya user, block, val
 - Settings → Account mein ID, validity aur Sign out.
 
 Code: `shared/src/commonMain/kotlin/Portal.kt` (app side), `portal/` (server + admin panel).
+
+## Music & YouTube
+
+- **YouTube Music** (Music tab, built in): home, search, albums, artists, playlists, radio after the last song. Reading YouTube Music's answers and the music interface follow [BitChord](https://github.com/kushagrasinghx/BitChord) (GPL-3.0).
+- **YouTube** (its own category in the switcher): search and subjects; videos play in the app's player through [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0).

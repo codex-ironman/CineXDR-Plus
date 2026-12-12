@@ -11,13 +11,15 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class Media(val word: String, val short: String, val tint: Long) {
     Films("Movies & Dramas", "Movies", 0xFFFF6A4D), Anime("Anime", "Anime", 0xFFB25CFF), Manga("Manga", "Manga", 0xFFFF5D8F),
-    Novels("Novels", "Novels", 0xFFFFB84D), Music("Music", "Music", 0xFFC7F24A);
+    Novels("Novels", "Novels", 0xFFFFB84D), Music("Music", "Music", 0xFFC7F24A), YouTube("YouTube", "YouTube", 0xFFFF3B30);
     val label get() = tr(word)
     val shortLabel get() = tr(short)
     val color get() = Color(tint)
-    val icon: ImageVector get() = when (this) { Films -> Icons.film; Anime -> Icons.sparkle; Manga -> Icons.book; Novels -> Icons.paper; Music -> MusicIcons.note }
+    val icon: ImageVector get() = when (this) { Films -> Icons.film; Anime -> Icons.sparkle; Manga -> Icons.book; Novels -> Icons.paper; Music -> MusicIcons.note; YouTube -> Icons.play }
     /** What Explore shows for it; null where Explore has nothing of its own yet. */
-    val exploring get() = when (this) { Films -> Exploring.Films; Anime -> Exploring.Anime; Manga -> Exploring.Manga; Novels -> Exploring.Novels; Music -> null }
+    val exploring get() = when (this) { Films -> Exploring.Films; Anime -> Exploring.Anime; Manga -> Exploring.Manga; Novels -> Exploring.Novels; Music, YouTube -> null }
+    /** Has a page of its own (Music, YouTube), not sources' rows. */
+    val ownPage get() = this == Music || this == YouTube
     companion object { fun of(name: String) = entries.firstOrNull { it.name == name } }
 }
 

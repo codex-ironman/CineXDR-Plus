@@ -130,7 +130,7 @@ fun LyricsView(s: Song) {
         itemsIndexed(l.lines) { i, (at, words) ->
             val lit = i == now; val past = l.timed && i < now
             // The line sung in full ink, the rest faint; no box around it.
-            Txt(words.ifEmpty { "♪" }, type.title.copy(fontSize = if (LocalWide.current) 28.sp else 24.sp, lineHeight = if (LocalWide.current) 36.sp else 31.sp, fontWeight = FontWeight.Bold, color = if (lit || !l.timed) Ink.ivory else Ink.ivory.copy(alpha = if (past) .3f else .42f)),
+            Txt(words.ifEmpty { "♪" }, type.title.copy(fontSize = if (LocalWide.current) 34.sp else 30.sp, lineHeight = if (LocalWide.current) 42.sp else 37.sp, fontWeight = FontWeight.Bold, color = if (lit || !l.timed) Ink.ivory else Ink.ivory.copy(alpha = if (past) .3f else .42f)),
                 Modifier.fillMaxWidth().then(if (at != null) Modifier.pressable(8.dp) { p.seek(at) } else Modifier).padding(vertical = 8.dp), maxLines = 6)
         }
         if (store.music.lyricsFrom(s) == "lrclib") item { Txt(tr("Words from LRCLIB"), type.small, Modifier.padding(10.dp)) }

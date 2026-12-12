@@ -310,7 +310,7 @@ fun DetailsScreen(screen: Screen.DetailsOf, nav: Nav) {
     // Which title it is, ready for the player's skips.
     val reading = start.read; val novel = start.type == NovelParts.KIND
     // Its trailer, looked for at once rather than once its details are there.
-    LaunchedEffect(Unit) { if (!reading && !novel && start.type != "Live" && start.source != DIRECT && start.source != LIVE) store.trailerSoon(start) }
+    LaunchedEffect(Unit) { if (!reading && !novel && start.type != "Live" && start.source != DIRECT && start.source != LIVE && start.source != YOUTUBE) store.trailerSoon(start) }
     LaunchedEffect(d) { if (d != null && d.episodes.isNotEmpty() && store.prefs.skips && !reading) store.idsOf(start, d, false) }
     val tile = remember { FocusRequester() }
     // Which button's choices are open: the focus goes back to it.

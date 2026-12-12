@@ -150,7 +150,7 @@ fun BoxScope.MediaSwitcher(nav: Nav, wide: Boolean) {
                     if (fancy) (slideInHorizontally(spring(dampingRatio = .8f, stiffness = 500f)) { way * it / 5 } + fadeIn(tween(160))) togetherWith (slideOutHorizontally(tween(140)) { -way * it / 5 } + fadeOut(tween(100)))
                     else fadeIn(tween(if (still) 0 else 100)) togetherWith fadeOut(tween(if (still) 0 else 80))
                 }) { m -> MediaPreview(m, fancy) { choose(m); nav.stack.clear(); nav.tab = Tab.Home } }
-                if (looked != Media.Music) {
+                if (!looked.ownPage) {
                     val count = remember(looked, store.prefs.placed, store.saved.installed) { store.prefs.sourcesIn(store.homeSources, looked).size }
                     Row(Modifier.fillMaxWidth().pressable(14.dp) { choose(looked); nav.push(Screen.PickSource) }.padding(horizontal = 8.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                         Icon(Icons.options, 18.dp, Ink.mute); Txt(tr("Sources"), type.label, Modifier.weight(1f)); Txt("$count", type.small)
@@ -212,10 +212,11 @@ private fun mediaFace(m: Media): MediaFace {
         (going.map { it.title } + store.saved.library.filter { store.prefs.mediaOfTitle(it, store.source(it.source)) == m } + (if (m == store.prefs.mediaNow) store.rows.flatMap { it.items } else emptyList()))
             .filter { it.poster != null }.distinctBy { it.poster }.take(3)
     }
-    val sources = remember(m, store.prefs.placed, store.prefs.mediaOrder, store.saved.installed) { if (m == Media.Music) emptyList() else store.prefs.sourcesIn(store.homeSources, m) }
+    val sources = remember(m, store.prefs.placed, store.prefs.mediaOrder, store.saved.installed) { if (m.ownPage) emptyList() else store.prefs.sourcesIn(store.homeSources, m) }
     val source = sources.firstOrNull { it.id == store.prefs.mediaSource[m.name] } ?: sources.firstOrNull()
     val line = when {
         m == Media.Music -> tr("Songs, artists, albums, radio")
+        m == Media.YouTube -> tr("Videos, channels and music videos")
         source == null -> tr("No sources yet")
         else -> listOfNotNull(source.name, counted(sources.size, "source"), going.size.takeIf { it > 0 }?.let { tr("{1} to continue", it) }).joinToString("  ·  ")
     }
@@ -290,14 +291,14 @@ private fun GrownBar(nav: Nav, editing: Boolean, edit: (Boolean) -> Unit, fancy:
                     Txt(now.label, type.label, maxLines = 1)
                     Txt(face.line, type.small, Modifier.padding(top = 2.dp), 2)
                 }
-                if (now != Media.Music) Row(Modifier.pressable(16.dp) { choose(now); nav.push(Screen.PickSource) }.background(Ink.panel, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 9.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                if (!now.ownPage) Row(Modifier.pressable(16.dp) { choose(now); nav.push(Screen.PickSource) }.background(Ink.panel, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 9.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                     Icon(Icons.options, 16.dp, Ink.mute); Txt(tr("Sources"), type.small.copy(color = Ink.ivory))
                 }
             }
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp).padding(top = 12.dp).height(1.dp).background(Ink.line))
         // The bar's own tabs, where they were: Home's is a cross now.
-        val music = now == Media.Music
+        val music = now.ownPage
         val tabs = store.prefs.tabs(store.platform.mobile).filter { !(music && it == Tab.Explore) }
         Row(Modifier.fillMaxWidth().height(60.dp), Arrangement.SpaceAround, Alignment.CenterVertically) {
             for (t in tabs) {
