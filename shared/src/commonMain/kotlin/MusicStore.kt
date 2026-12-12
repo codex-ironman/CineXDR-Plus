@@ -55,34 +55,73 @@ class MusicStore(private val store: Store) {
     private val shelfJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
     private val freshened = HashSet<String>()
     private var musicSession = -1
+    private var musicProfile: String? = null
+    private var homeRequest = 0
+    private val seenTokens = mutableSetOf<String>()
+    var nextPage by mutableStateOf<String?>(null)
+        private set
+
+    private fun recommendations(previous: List<MusicShelf>, page: List<MusicShelf>): List<MusicShelf> =
+        musicRecommendations(previous, page, saved.recent, saved.liked)
+
     suspend fun home(again: Boolean = false) {
         val id = shown
         val youtube = id == sources.youtube.id
         val revision = sources.youtube.sessionRevision
-        if (youtube && revision != musicSession) {
+        val profile = store.saved.profile
+        if (youtube && (revision != musicSession || musicProfile != profile)) {
+            musicProfile = profile
+            nextPage = null
             rows.remove(id)
             freshened.remove(id)
             musicSession = revision
         }
         if (id == LIBRARY || !again && rows[id] != null && id in freshened) return
+        val request = if (youtube) ++homeRequest else 0
+        if (youtube) {
+            nextPage = null
+            seenTokens.clear()
+            loadingMore = false
+        }
+        fun stale() = youtube && (revision != sources.youtube.sessionRevision || request != homeRequest || profile != store.saved.profile)
         errors.remove(id)
         // What was there last time shows at once; the new home takes its place when it comes.
         val file = "music-home-" + id.filter { it.isLetterOrDigit() } + ".json"
         if (!youtube && rows[id] == null) runCatching { store.platform.read(file)?.let { rows[id] = shelfJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(MusicShelf.serializer()), it) } }
         try {
-            val fresh = source(id).home()
-            if (youtube && revision != sources.youtube.sessionRevision) return
-            rows[id] = fresh; freshened += id
+            val fresh = if (youtube) sources.youtube.personalizedHome(saved.recent, saved.liked) else source(id).home()
+            if (stale()) return
+            rows[id] = fresh
+            if (youtube) nextPage = sources.youtube.homeToken
+            freshened += id
             if (!youtube) runCatching { store.platform.write(file, shelfJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(MusicShelf.serializer()), fresh)) }
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { if (youtube || rows[id] == null) errors[id] = e.message ?: tr("The source failed") }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
+            if (!stale() && (youtube || rows[id] == null)) errors[id] = e.message ?: tr("The source failed")
+        }
     }
     /** More of YouTube Music's home, at the end of what shows. */
     var loadingMore by mutableStateOf(false); private set
     suspend fun more() {
-        val yt = sources.of(shown) as? YouTubeMusic ?: return
-        if (loadingMore || !yt.hasMore) return
+        val yt = sources.youtube
+        val token = nextPage ?: return
+        if (shown != yt.id || loadingMore || !seenTokens.add(token)) return
+        val request = homeRequest
         loadingMore = true
-        try { val more = yt.more(); if (more.isNotEmpty()) rows[shown] = rows[shown].orEmpty() + more } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {} finally { loadingMore = false }
+        try {
+            val page = yt.more()
+            if (request != homeRequest || musicSession != yt.sessionRevision || musicProfile != store.saved.profile) return
+            val previous = rows[yt.id].orEmpty()
+            val added = recommendations(previous, page)
+            if (added.isNotEmpty()) rows[yt.id] = previous + added
+            nextPage = yt.homeToken?.takeIf { added.isNotEmpty() && it !in seenTokens }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            if (request == homeRequest) seenTokens.remove(token)
+            throw e
+        } catch (_: Exception) {
+            if (request == homeRequest) seenTokens.remove(token)
+        } finally {
+            if (request == homeRequest) loadingMore = false
+        }
     }
 
     /** Every source asked at once; what each found, kind by kind, the person's own server first. */

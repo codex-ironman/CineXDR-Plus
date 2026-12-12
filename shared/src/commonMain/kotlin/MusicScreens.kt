@@ -2,6 +2,7 @@ package com.cinexdr
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -28,6 +29,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -340,14 +342,27 @@ fun MusicScreen(nav: Nav) {
     val scope = rememberCoroutineScope()
     var sources by remember { mutableStateOf<List<MusicSource>>(emptyList()) }
     LaunchedEffect(store.saved.servers) { sources = m.sources.all() }
-    LaunchedEffect(m.shown) { m.home() }
+    LaunchedEffect(m.shown, store.saved.profile, m.sources.youtube.sessionRevision) { m.home() }
     val list = rememberLazyListState()
     // Near the end of home, the next part of it.
     LaunchedEffect(list, m.shown) {
-        snapshotFlow { list.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 3 } }.collect { if (it && m.found == null) m.more() }
+        snapshotFlow {
+            val layout = list.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            m.nextPage?.takeIf { m.shown == m.sources.youtube.id && !m.searching && m.found == null &&
+                last >= 0 && last >= layout.totalItemsCount - 3 }
+        }.collect { if (it != null) m.more() }
     }
     LaunchedEffect(Unit) { runCatching { m.sources.youtube.loadAccount() } }
     val focus = LocalFocusManager.current
+    val suggestionCache = remember(m.sources.youtube.sessionRevision, store.saved.profile) { SuggestionCache() }
+    fun submit(value: String) {
+        val term = value.trim()
+        if (term.isBlank()) return
+        m.query.edit { replace(0, length, term) }
+        focus.clearFocus()
+        scope.launch { m.search() }
+    }
     val requester = remember { FocusRequester() }
     var focusSearch by remember { mutableStateOf(false) }
     val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 64.dp.roundToPx() }
@@ -363,15 +378,41 @@ fun MusicScreen(nav: Nav) {
                     if (m.player.now != null) Tap(MusicIcons.note, on = true) { m.player.open = true }
                     val who = yt.account
                     if (yt.signedIn) Box(Modifier.size(38.dp).pressable(19.dp) {
-                        nav.sheet = Sheet(who?.first ?: tr("Google account"), null, listOf(tr("Stay signed in") to {}, tr("Sign out") to { scope.launch { yt.signOut(); m.home(again = true) }; Unit }))
+                        nav.sheet = Sheet(who?.first ?: tr("Google account"), null, listOf(tr("Stay signed in") to {}, tr("Sign out") to { scope.launch { yt.signOut() }; Unit }))
                     }, Alignment.Center) { if (who?.second != null) Art(who.first, who.second, 38.dp, round = true) else Icon(MusicIcons.person, 22.dp, Ink.ivory) }
-                    else Box(Modifier.background(Ink.raised, RoundedCornerShape(18.dp)).pressable(18.dp) { scope.launch { if (yt.signIn()) m.home(again = true) } }.padding(horizontal = 14.dp, vertical = 8.dp)) { Txt(tr("Sign in"), type.label.copy(fontSize = 14.sp)) }
+                    else Box(Modifier.background(Ink.raised, RoundedCornerShape(18.dp)).pressable(18.dp) { scope.launch { yt.signIn() } }.padding(horizontal = 14.dp, vertical = 8.dp)) { Txt(tr("Sign in"), type.label.copy(fontSize = 14.sp)) }
                 }
             }
             item {
-                Field(m.query, tr("Songs, artists, albums, radio"), Modifier.padding(horizontal = edge).fillMaxWidth().focusRequester(requester), icon = Icons.search, onClear = { m.query.edit { replace(0, length, "") }; m.clearSearch() }) { scope.launch { m.search() } }
-                LaunchedEffect(focusSearch) {
-                    if (focusSearch) { requester.requestFocus(); focusSearch = false }
+                var typing by remember { mutableStateOf(false) }
+                Column(Modifier.onFocusChanged { typing = it.hasFocus }.focusGroup()) {
+                    Field(m.query, tr("Songs, artists, albums, radio"),
+                        Modifier.padding(horizontal = edge).fillMaxWidth().focusRequester(requester),
+                        icon = Icons.search, onClear = { m.query.edit { replace(0, length, "") }; m.clearSearch() }) {
+                        submit(m.query.text.toString())
+                    }
+                    LaunchedEffect(focusSearch) {
+                        if (focusSearch) { requester.requestFocus(); focusSearch = false }
+                    }
+                    if (typing && m.shown == m.sources.youtube.id) {
+                        val recent = m.saved.recent
+                        val shelves = m.rows[m.shown]
+                        val local = remember(recent, shelves) {
+                            buildList<String> {
+                                fun track(song: Song) {
+                                    add(song.title)
+                                    song.artist?.let { add(it) }
+                                    song.album?.let { add(it) }
+                                }
+                                recent.filter { it.source == m.sources.youtube.id }.forEach { track(it) }
+                                shelves.orEmpty().take(10).forEach { shelf ->
+                                    shelf.tracks.forEach { track(it) }
+                                    shelf.items.forEach { add(it.name) }
+                                }
+                            }
+                        }
+                        SearchSuggestions(m.query.text.toString().trim(), local, suggestionCache, edge) { submit(it) }
+                    }
                 }
             }
             val searched = m.found
@@ -382,7 +423,10 @@ fun MusicScreen(nav: Nav) {
                     // The sources as words, the one shown in full ink and underlined in the accent.
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = edge).padding(top = 18.dp, bottom = 18.dp), Arrangement.spacedBy(22.dp)) {
                         SourceTab(tr("Your music"), m.shown == MusicStore.LIBRARY) { m.shown = MusicStore.LIBRARY }
-                        for (s in sources) SourceTab(s.name, m.shown == s.id) { m.shown = s.id }
+                        for (s in sources) SourceTab(s.name, m.shown == s.id) {
+                            if (m.shown == s.id && s.id == m.sources.youtube.id) scope.launch { m.home(again = true) }
+                            else m.shown = s.id
+                        }
                     }
                 }
                 val recent = m.saved.recent
@@ -396,7 +440,7 @@ fun MusicScreen(nav: Nav) {
                             Txt(error, type.body, maxLines = 4); Button(tr("Try again")) { scope.launch { m.home(again = true) } }
                         }
                     }
-                    if (m.shown == m.sources.youtube.id && !m.sources.youtube.signedIn) item(key = "signin") { SignInBanner(edge) { scope.launch { if (m.sources.youtube.signIn()) m.home(again = true) } } }
+                    if (m.shown == m.sources.youtube.id && !m.sources.youtube.signedIn) item(key = "signin") { SignInBanner(edge) { scope.launch { m.sources.youtube.signIn() } } }
                     // The first row of cards (YouTube Music's mixes for you) as big Top picks.
                     val top = rows?.indexOfFirst { it.items.isNotEmpty() && it.items.none { i -> i.kind == MusicKind.Genre } } ?: -1
                     rows?.forEachIndexed { i, r -> item(key = m.shown + i + r.name) { MusicRow(r, edge, nav, big = i == top && m.shown == m.sources.youtube.id) } }
@@ -410,7 +454,10 @@ fun MusicScreen(nav: Nav) {
                 focusSearch = false
                 m.query.edit { replace(0, length, "") }
                 m.clearSearch()
-                scope.launch { list.scrollToItem(0) }
+                scope.launch {
+                    list.scrollToItem(0)
+                    if (m.shown == m.sources.youtube.id) m.home(again = true)
+                }
             },
             search = {
                 scope.launch {

@@ -165,7 +165,8 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
             feedVisitor?.let { put("X-Goog-Visitor-Id", it) }
             signed?.let { putAll(it) }
         }
-        val a = withTimeout(20_000) { platform.send("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false", headers, body) }
+        val a = kotlinx.coroutines.withTimeoutOrNull(20_000) { platform.send("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false", headers, body) }
+            ?: throw MusicError(tr("The source failed"))
         if (a.code == 401 && signed != null && signed["Cookie"] == cookie) { signOut(); throw MusicError(tr("Your Google sign-in ended. Sign in again")) }
         if (!a.ok) throw MusicError(tr("YouTube Music answered {1}", a.code))
         val o = withContext(Dispatchers.Default) { ytLax.parseToJsonElement(a.text).jsonObject }
@@ -276,13 +277,28 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
         }
     }
 
-    private fun tabSections(o: JsonObject) = o.o("contents").o("singleColumnBrowseResultsRenderer").a("tabs")?.firstOrNull()
-        .o("tabRenderer").o("content").o("sectionListRenderer").a("contents").orEmpty()
+    private fun sectionList(o: JsonObject): JsonObject? {
+        val tabs = o.o("contents").o("singleColumnBrowseResultsRenderer").a("tabs").orEmpty()
+        val selected = tabs.firstOrNull { it.o("tabRenderer").s("selected") == "true" } ?: tabs.firstOrNull()
+        return selected.o("tabRenderer").o("content").o("sectionListRenderer")
+    }
 
-    // ---- what Music asks ----
+    private fun tabSections(o: JsonObject) = sectionList(o).a("contents").orEmpty()
 
-    private var homeToken: String? = null
-    override suspend fun home(): List<MusicShelf> = kotlinx.coroutines.coroutineScope {
+    private fun continuation(section: JsonObject?): String? =
+        section.a("continuations")?.firstOrNull().o("nextContinuationData").s("continuation")
+            ?: section.a("contents")?.lastOrNull().o("continuationItemRenderer")
+                .o("continuationEndpoint").o("continuationCommand").s("token")
+
+    internal var homeToken: String? = null
+        private set
+    private var homeRevision = 0
+    override suspend fun home() = personalizedHome(emptyList(), emptyList())
+
+    internal suspend fun personalizedHome(recent: List<Song>, liked: List<Song>): List<MusicShelf> = kotlinx.coroutines.coroutineScope {
+        val revision = ++homeRevision
+        val session = sessionRevision
+        homeToken = null
         val mine = async { if (cookie() != null) runCatching { library() }.getOrDefault(emptyList()) else emptyList() }
         val moods = async { runCatching { moods() }.getOrNull() }
         if (cookie() != null && account == null) launch { runCatching { loadAccount() } }
@@ -291,23 +307,25 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
         println("CineXDR-YT music home signed=$signedIn loggedOut=$loggedOut")
         if (signedIn && loggedOut == true) throw MusicError(tr("Your Google sign-in ended. Sign in again"))
         val sections = tabSections(o)
-        homeToken = o.o("contents").o("singleColumnBrowseResultsRenderer").a("tabs")?.firstOrNull().o("tabRenderer").o("content").o("sectionListRenderer")
-            .a("continuations")?.firstOrNull().o("nextContinuationData").s("continuation")
         val shelves = shelvesOf(sections)
         val m = moods.await()
-        // Find your mood after the first row, as BitChord and Apple Music have it.
-        mine.await() + shelves.take(1) + listOfNotNull(m) + shelves.drop(1)
+        val library = mine.await()
+        if (revision == homeRevision && session == sessionRevision) homeToken = continuation(sectionList(o))
+        // Keep history and likes in the order returned by Music.
+        val picks = musicRecommendations(library, shelves, recent, liked)
+        picks.take(1) + library + listOfNotNull(m) + picks.drop(1)
     }
 
     /** The next part of home, as YouTube Music gives it on scrolling; empty at its end. */
     suspend fun more(): List<MusicShelf> {
         val token = homeToken ?: return emptyList()
+        val revision = homeRevision
         val o = post("browse") { put("continuation", token) }
         val c = o.o("continuationContents").o("sectionListContinuation")
-        homeToken = c.a("continuations")?.firstOrNull().o("nextContinuationData").s("continuation")
+        if (homeToken != token || revision != homeRevision) return emptyList()
+        homeToken = continuation(c)?.takeUnless { it == token }
         return shelvesOf(c.a("contents").orEmpty())
     }
-    val hasMore get() = homeToken != null
 
     /** The person's own: songs they liked, their playlists, what they played lately. */
     private suspend fun library(): List<MusicShelf> = kotlinx.coroutines.coroutineScope {
@@ -317,7 +335,7 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
         listOfNotNull(
             history.await().distinctBy { it.id }.take(40).takeIf { it.isNotEmpty() }?.let { MusicShelf(tr("Recently played"), it) },
             liked.await().take(40).takeIf { it.isNotEmpty() }?.let { MusicShelf(tr("Your likes"), it) },
-            lists.await().takeIf { it.isNotEmpty() }?.let { MusicShelf(tr("Your playlists"), items = it) },
+            lists.await().distinctBy { it.key }.takeIf { it.isNotEmpty() }?.let { MusicShelf(tr("Your playlists"), items = it) },
         )
     }
 

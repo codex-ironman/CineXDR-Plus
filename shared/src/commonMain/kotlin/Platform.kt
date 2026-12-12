@@ -39,6 +39,7 @@ interface Platform {
     /** Sets them in [store] (a null value takes the key away): true when the engine has them now, false when it takes them at its next start. */
     suspend fun setExtensionPrefs(store: String, values: Map<String, String?>): Boolean = false
     suspend fun fetch(url: String): String
+    suspend fun fetchSuggestions(url: String): String = fetch(url)
     /** How far this device's clock is from the server's, in milliseconds; null where it can't be told. */
     suspend fun clockOff(url: String): Long? = null
     /** Where the address led, and what was there. */

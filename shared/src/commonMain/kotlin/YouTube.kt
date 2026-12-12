@@ -102,6 +102,7 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
     var lastError: String? = null; private set
     private suspend fun ask(endpoint: String, signed: Boolean, body: JsonObjectBuilder.() -> Unit): JsonElement? = try {
         val mine = if (signed) auth() else null
+        if (endpoint == "browse" && mine == null) throw IllegalStateException(tr("Sign in again"))
         val b = buildJsonObject {
             body()
             putJsonObject("context") { putJsonObject("client") { put("clientName", "WEB"); put("clientVersion", "2.20251208.01.00"); put("hl", platform.language.substringBefore('-').ifEmpty { "en" }); mine?.get("X-Goog-Visitor-Id")?.let { put("visitorData", it) } } }
@@ -118,11 +119,15 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
         // The sign-in refused (ended, say): asked again as anyone, so something comes.
         if (!a.ok && mine != null && endpoint != "browse") ask(endpoint, false, body)
         else if (!a.ok) null else withContext(Dispatchers.Default) { ytLax.parseToJsonElement(a.text) }
+    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        lastError = "Timeout"
+        null
     } catch (e: CancellationException) { throw e } catch (t: Throwable) { lastError = t.message ?: t::class.simpleName; null }
 
     suspend fun search(query: String): YouTubeFound = read(ask("search", true) { put("query", query) }, "search")
     /** The person's own: YouTube's home (recommended for them) or their subscriptions' newest; empty when not signed in. */
-    suspend fun feed(browseId: String): YouTubeFound = if (auth() == null) YouTubeFound(emptyList(), emptyList(), null) else read(ask("browse", true) { put("browseId", browseId) }, "browse")
+    suspend fun feed(browseId: String): YouTubeFound = read(ask("browse", true) { put("browseId", browseId) }, "browse")
     /** The watch page's own: what plays next, the channel's face and following, the video's words and counts. */
     suspend fun watch(id: String): YouTubeAbout {
         val root = ask("next", true) { put("videoId", id) }
@@ -228,12 +233,17 @@ fun YouTubeScreen(nav: Nav) {
     val yt = remember { YouTubeVideos(store.platform) { google.youTubeAuth() } }
     val scope = rememberCoroutineScope()
     val query = remember { TextFieldState() }
-    // Signed in with Google (here or in Music): the person's own feed first, as YouTube opens on it.
+    val suggestionCache = remember(google.sessionRevision, store.saved.profile) { SuggestionCache() }
     val mine = google.signedIn
     val topics = if (mine) listOf("For you" to "@home", "Subscriptions" to "@subs") + youTubeTopics.drop(1) else youTubeTopics
     var asked by rememberSaveable { mutableStateOf(topics.first().second) }
     var topic by rememberSaveable { mutableStateOf(topics.first().first) }
-    LaunchedEffect(mine) { if (mine && topic == youTubeTopics.first().first) { topic = topics.first().first; asked = topics.first().second } }
+    LaunchedEffect(mine) {
+        if ((mine && topic == youTubeTopics.first().first) || (!mine && asked in listOf("@home", "@subs"))) {
+            topic = topics.first().first
+            asked = topics.first().second
+        }
+    }
     var endpoint by remember { mutableStateOf("search") }
     var feedNote by remember { mutableStateOf<String?>(null) }
     var again by remember { mutableIntStateOf(0) }
@@ -245,23 +255,41 @@ fun YouTubeScreen(nav: Nav) {
     var shorts by remember { mutableStateOf<List<YouTubeVideo>>(emptyList()) }
     var next by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
-    LaunchedEffect(asked, again) {
+    fun homeOrder(page: List<YouTubeVideo>): List<YouTubeVideo> =
+        if (store.prefs.history && (asked == "@home" || asked == youTubeTopics.first().second))
+            page.unwatchedFirst(store.saved.marks) else page
+    LaunchedEffect(asked, again, google.sessionRevision, store.saved.profile) {
+        loading = false
+        next = null
         videos = null; shorts = emptyList(); feedNote = null
         var f = when (asked) { "@home" -> yt.feed("FEwhat_to_watch"); "@subs" -> yt.feed("FEsubscriptions"); else -> yt.search(asked) }
         // Not the person's own: said plainly (YouTube didn't take the sign-in, or its feed couldn't be read), then what anyone is shown.
-        if (asked.startsWith("@")) feedNote = when {
+        if (asked == "@home" || asked == "@subs") feedNote = when {
             f.loggedOut == true -> tr("YouTube didn't accept your Google sign-in, so this isn't your own feed. Sign out and sign in again.")
             f.videos.isEmpty() -> tr("Your feed couldn't be read ({1}): popular videos instead.", yt.lastError ?: tr("empty"))
             else -> null
         }
-        if (f.videos.isEmpty() && asked.startsWith("@")) f = yt.search(youTubeTopics.first().second)
-        videos = f.videos; shorts = f.shorts; next = f.next; endpoint = f.endpoint
+        if (f.videos.isEmpty() && (asked == "@home" || asked == "@subs")) f = yt.search(youTubeTopics.first().second)
+        videos = homeOrder(f.videos); shorts = f.shorts; next = f.next; endpoint = f.endpoint
     }
     val grid = rememberLazyGridState()
-    LaunchedEffect(grid, asked) {
-        snapshotFlow { grid.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 4 } }.collect { end ->
-            val token = next
-            if (end && token != null && !loading && videos != null) { loading = true; val f = yt.more(token, endpoint); videos = (videos.orEmpty() + f.videos).distinctBy { it.id }; next = f.next; loading = false }
+    LaunchedEffect(grid, asked, again, google.sessionRevision, store.saved.profile) {
+        val seen = mutableSetOf<String>()
+        snapshotFlow {
+            val layout = grid.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            next?.takeIf { videos != null && last >= 0 && last >= layout.totalItemsCount - 4 }
+        }.collect { token ->
+            if (token == null || !seen.add(token)) return@collect
+            loading = true
+            try {
+                val f = yt.more(token, endpoint)
+                val before = videos.orEmpty()
+                val combined = (before + homeOrder(f.videos)).distinctBy { it.id }
+                videos = combined
+                shorts = (shorts + f.shorts).distinctBy { it.id }
+                next = f.next?.takeIf { combined.size > before.size && it !in seen }
+            } finally { loading = false }
         }
     }
     val focus = LocalFocusManager.current
@@ -302,32 +330,28 @@ fun YouTubeScreen(nav: Nav) {
                         LaunchedEffect(focusSearch) {
                             if (focusSearch) { requester.requestFocus(); focusSearch = false }
                         }
-                        val term = query.text.toString().trim()
-                        var suggestions by remember(term) { mutableStateOf(emptyList<String>()) }
-                        LaunchedEffect(term) {
-                            if (term.isBlank()) return@LaunchedEffect
-                            kotlinx.coroutines.delay(240)
-                            suggestions = try {
-                                val url = youtubeSuggestionUrl(term, store.platform.language)
-                                kotlinx.coroutines.withTimeoutOrNull(4000L) {
-                                    youtubeSuggestions(store.platform.fetch(url), term)
-                                }.orEmpty()
-                            } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
-                        }
-                        if (suggestions.isNotEmpty()) Column(Modifier.padding(horizontal = 16.dp)
-                            .background(Ink.raised, RoundedCornerShape(18.dp))) {
-                            for (suggestion in suggestions) Row(Modifier.fillMaxWidth().pressable(12.dp) { go(suggestion) }
-                                .padding(horizontal = 16.dp).heightIn(min = 46.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(Icons.search, 16.dp, Ink.mute)
-                                Txt(suggestion, type.label, Modifier.weight(1f), 1)
+                        val history = store.saved.history
+                        val local = remember(history, videos, store.prefs.history) {
+                            buildList<String> {
+                                if (store.prefs.history) history.filter { it.title.source == YOUTUBE }.forEach { add(it.title.name) }
+                                videos.orEmpty().take(80).forEach { video ->
+                                    add(video.title)
+                                    video.channel?.let { add(it) }
+                                }
                             }
                         }
+                        SearchSuggestions(query.text.toString().trim(), local, suggestionCache, 16.dp) { go(it) }
                     }
                     androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(topics.size) { i ->
                             val (name, q) = topics[i]; val on = topic == name
-                            Box(Modifier.pressable(8.dp) { focus.clearFocus(); searching = false; topic = name; asked = q }.background(if (on) Ink.ivory else Ink.raised, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 7.dp)) {
+                            Box(Modifier.pressable(8.dp) {
+                                focus.clearFocus()
+                                searching = false
+                                if (asked == q) again++
+                                topic = name
+                                asked = q
+                            }.background(if (on) Ink.ivory else Ink.raised, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 7.dp)) {
                                 Txt(tr(name), type.label.copy(fontSize = 14.sp, color = if (on) Ink.base else Ink.ivory))
                             }
                         }
@@ -359,6 +383,7 @@ fun YouTubeScreen(nav: Nav) {
                 focusSearch = false
                 searching = false
                 query.edit { replace(0, length, "") }
+                if (asked == topics.first().second) again++
                 topic = topics.first().first
                 asked = topics.first().second
                 scope.launch { grid.scrollToItem(0) }

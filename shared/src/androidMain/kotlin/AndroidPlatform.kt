@@ -553,6 +553,23 @@ class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Pla
     override suspend fun clockOff(url: String) = withContext(Dispatchers.IO) {
         runCatching { http.newBuilder().cache(null).callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build().newCall(Request.Builder().url(by(url)).head().build()).execute().use { r -> r.headers.getDate("Date")?.let { now() - it.time } } }.getOrNull()
     }
+    // A new keystroke cancels the socket too, so obsolete queries cannot queue ahead of it.
+    override suspend fun fetchSuggestions(url: String): String = suspendCancellableCoroutine { pending ->
+        val call = http.newCall(Request.Builder().url(url).build())
+        pending.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: okhttp3.Call, e: IOException) = pending.resumeWith(Result.failure(e))
+            override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                pending.resumeWith(runCatching {
+                    response.use {
+                        if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+                        it.body.string()
+                    }
+                })
+            }
+        })
+    }
+
     override suspend fun fetch(url: String) = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(by(url)).build()).execute().use { if (!it.isSuccessful) throw IOException("HTTP ${it.code}"); it.body.string() }
     }
