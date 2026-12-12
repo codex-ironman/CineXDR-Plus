@@ -342,7 +342,21 @@ fun MusicScreen(nav: Nav) {
     val scope = rememberCoroutineScope()
     var sources by remember { mutableStateOf<List<MusicSource>>(emptyList()) }
     LaunchedEffect(store.saved.servers) { sources = m.sources.all() }
-    LaunchedEffect(m.shown, store.saved.profile, m.sources.youtube.sessionRevision) { m.home() }
+    var refreshing by remember(m.shown, store.saved.profile, m.sources.youtube.sessionRevision) { mutableStateOf(false) }
+    suspend fun refreshMusic(force: Boolean) {
+        if (refreshing || m.searching) return
+        refreshing = true
+        try {
+            if (force && m.found != null) m.search()
+            else m.home(again = force)
+        } finally {
+            refreshing = false
+        }
+    }
+    LaunchedEffect(m.shown, store.saved.profile, m.sources.youtube.sessionRevision) { refreshMusic(false) }
+    val (pulls, pullMark) = rememberPull(refreshing || m.searching) {
+        scope.launch { refreshMusic(true) }
+    }
     val list = rememberLazyListState()
     // Near the end of home, the next part of it.
     LaunchedEffect(list, m.shown) {
@@ -370,7 +384,9 @@ fun MusicScreen(nav: Nav) {
         list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset >= threshold
     } }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().ground().scrollBar(list), list, contentPadding = PaddingValues(bottom = 190.dp)) {
+        val refreshable = m.shown != MusicStore.LIBRARY || m.found != null
+        LazyColumn(Modifier.fillMaxSize().ground().then(if (refreshable) pulls else Modifier).scrollBar(list),
+            list, contentPadding = PaddingValues(bottom = 190.dp)) {
             item {
                 val yt = m.sources.youtube
                 Row(Modifier.fillMaxWidth().clearOfTop().padding(start = edge, end = edge, top = 22.dp, bottom = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -416,7 +432,7 @@ fun MusicScreen(nav: Nav) {
                 }
             }
             val searched = m.found
-            if (m.searching) item { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Busy() } }
+            if (m.searching && (!refreshing || searched == null)) item { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Busy() } }
             else if (searched != null) found(searched, edge, nav, store)
             else {
                 item {
@@ -424,7 +440,7 @@ fun MusicScreen(nav: Nav) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = edge).padding(top = 18.dp, bottom = 18.dp), Arrangement.spacedBy(22.dp)) {
                         SourceTab(tr("Your music"), m.shown == MusicStore.LIBRARY) { m.shown = MusicStore.LIBRARY }
                         for (s in sources) SourceTab(s.name, m.shown == s.id) {
-                            if (m.shown == s.id && s.id == m.sources.youtube.id) scope.launch { m.home(again = true) }
+                            if (m.shown == s.id && s.id == m.sources.youtube.id) scope.launch { refreshMusic(true) }
                             else m.shown = s.id
                         }
                     }
@@ -432,22 +448,34 @@ fun MusicScreen(nav: Nav) {
                 val recent = m.saved.recent
                 if (m.shown == MusicStore.LIBRARY) yours(edge, nav, store)
                 else {
-                    if (recent.isNotEmpty()) item(key = "recent") { QuickPicks(recent, edge) }
                     val rows = m.rows[m.shown]; val error = m.errors[m.shown]
+                    val picksFirst = m.shown == m.sources.youtube.id && !rows.isNullOrEmpty()
+                    val hasHistory = rows.orEmpty().any { it.name == tr("Recently played") }
+                    if (recent.isNotEmpty() && !picksFirst) item(key = "recent") { QuickPicks(recent, edge) }
                     if (rows == null && error == null) item { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Busy() } }
                     if (error != null) item {
                         Column(Modifier.padding(horizontal = edge, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Txt(error, type.body, maxLines = 4); Button(tr("Try again")) { scope.launch { m.home(again = true) } }
+                            Txt(error, type.body, maxLines = 4); Button(tr("Try again")) { scope.launch { refreshMusic(true) } }
                         }
                     }
                     if (m.shown == m.sources.youtube.id && !m.sources.youtube.signedIn) item(key = "signin") { SignInBanner(edge) { scope.launch { m.sources.youtube.signIn() } } }
                     // The first row of cards (YouTube Music's mixes for you) as big Top picks.
                     val top = rows?.indexOfFirst { it.items.isNotEmpty() && it.items.none { i -> i.kind == MusicKind.Genre } } ?: -1
-                    rows?.forEachIndexed { i, r -> item(key = m.shown + i + r.name) { MusicRow(r, edge, nav, big = i == top && m.shown == m.sources.youtube.id) } }
+                    rows?.forEachIndexed { i, r ->
+                        item(key = m.shown + i + r.name) {
+                            LaunchedEffect(r) { m.displayed(r) }
+                            MusicRow(r, edge, nav, big = i == top && m.shown == m.sources.youtube.id)
+                        }
+                        if (i == 0 && picksFirst && !hasHistory && recent.isNotEmpty()) item(key = "recent") {
+                            Txt(tr("Recently played"), type.row, Modifier.padding(horizontal = edge))
+                            QuickPicks(recent, edge)
+                        }
+                    }
                     if (m.loadingMore) item { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { Busy() } }
                 }
             }
         }
+        if (refreshable) pullMark()
         if (scrolled) FeedCapsule(
             home = {
                 focus.clearFocus()
@@ -456,7 +484,7 @@ fun MusicScreen(nav: Nav) {
                 m.clearSearch()
                 scope.launch {
                     list.scrollToItem(0)
-                    if (m.shown == m.sources.youtube.id) m.home(again = true)
+                    if (m.shown == m.sources.youtube.id) refreshMusic(true)
                 }
             },
             search = {

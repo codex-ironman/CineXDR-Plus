@@ -58,11 +58,19 @@ class MusicStore(private val store: Store) {
     private var musicProfile: String? = null
     private var homeRequest = 0
     private val seenTokens = mutableSetOf<String>()
+    private val impressions = RecentImpressions()
+    private var duplicatePages = 0
+    internal fun displayed(shelf: MusicShelf) {
+        if (shown == sources.youtube.id && store.prefs.history) {
+            shelf.tracks.take(4).forEach { impressions.record(it.key) }
+        }
+    }
+    private fun shownTracks() = if (store.prefs.history) impressions.snapshot() else emptySet()
     var nextPage by mutableStateOf<String?>(null)
         private set
 
     private fun recommendations(previous: List<MusicShelf>, page: List<MusicShelf>): List<MusicShelf> =
-        musicRecommendations(previous, page, saved.recent, saved.liked)
+        musicRecommendations(previous, page, saved.recent, saved.liked, shownTracks())
 
     suspend fun home(again: Boolean = false) {
         val id = shown
@@ -70,6 +78,7 @@ class MusicStore(private val store: Store) {
         val revision = sources.youtube.sessionRevision
         val profile = store.saved.profile
         if (youtube && (revision != musicSession || musicProfile != profile)) {
+            impressions.clear()
             musicProfile = profile
             nextPage = null
             rows.remove(id)
@@ -81,6 +90,7 @@ class MusicStore(private val store: Store) {
         if (youtube) {
             nextPage = null
             seenTokens.clear()
+            duplicatePages = 0
             loadingMore = false
         }
         fun stale() = youtube && (revision != sources.youtube.sessionRevision || request != homeRequest || profile != store.saved.profile)
@@ -89,8 +99,12 @@ class MusicStore(private val store: Store) {
         val file = "music-home-" + id.filter { it.isLetterOrDigit() } + ".json"
         if (!youtube && rows[id] == null) runCatching { store.platform.read(file)?.let { rows[id] = shelfJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(MusicShelf.serializer()), it) } }
         try {
-            val fresh = if (youtube) sources.youtube.personalizedHome(saved.recent, saved.liked) else source(id).home()
+            val fresh = if (youtube) sources.youtube.personalizedHome(saved.recent, saved.liked, shownTracks()) else source(id).home()
             if (stale()) return
+            if (again && fresh.isEmpty() && !rows[id].isNullOrEmpty()) {
+                errors[id] = tr("The source failed")
+                return
+            }
             rows[id] = fresh
             if (youtube) nextPage = sources.youtube.homeToken
             freshened += id
@@ -113,7 +127,8 @@ class MusicStore(private val store: Store) {
             val previous = rows[yt.id].orEmpty()
             val added = recommendations(previous, page)
             if (added.isNotEmpty()) rows[yt.id] = previous + added
-            nextPage = yt.homeToken?.takeIf { added.isNotEmpty() && it !in seenTokens }
+            duplicatePages = if (added.isEmpty()) duplicatePages + 1 else 0
+            nextPage = yt.homeToken?.takeIf { duplicatePages < 3 && it !in seenTokens }
         } catch (e: kotlinx.coroutines.CancellationException) {
             if (request == homeRequest) seenTokens.remove(token)
             throw e
@@ -246,5 +261,8 @@ class MusicStore(private val store: Store) {
     fun moveIn(id: String, from: Int, to: Int) = store.changeMusic { m -> m.copy(lists = m.lists.map { l -> if (l.id == id && from in l.songs.indices && to in l.songs.indices) l.copy(songs = l.songs.toMutableList().apply { add(to, removeAt(from)) }, at = store.platform.now()) else l }) }
     fun rename(id: String, name: String) = store.changeMusic { m -> m.copy(lists = m.lists.map { if (it.id == id) it.copy(name = name.trim().ifEmpty { it.name }, at = store.platform.now()) else it }) }
     fun deleteList(id: String) = store.changeMusic { m -> m.copy(lists = m.lists.filter { it.id != id }) }
-    fun clearRecent() = store.changeMusic { it.copy(recent = emptyList()) }
+    fun clearRecent() {
+        impressions.clear()
+        store.changeMusic { it.copy(recent = emptyList()) }
+    }
 }

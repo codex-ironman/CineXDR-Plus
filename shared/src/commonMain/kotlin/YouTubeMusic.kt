@@ -295,7 +295,7 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
     private var homeRevision = 0
     override suspend fun home() = personalizedHome(emptyList(), emptyList())
 
-    internal suspend fun personalizedHome(recent: List<Song>, liked: List<Song>): List<MusicShelf> = kotlinx.coroutines.coroutineScope {
+    internal suspend fun personalizedHome(recent: List<Song>, liked: List<Song>, shown: Set<String> = emptySet()): List<MusicShelf> = kotlinx.coroutines.coroutineScope {
         val revision = ++homeRevision
         val session = sessionRevision
         homeToken = null
@@ -312,7 +312,7 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
         val library = mine.await()
         if (revision == homeRevision && session == sessionRevision) homeToken = continuation(sectionList(o))
         // Keep history and likes in the order returned by Music.
-        val picks = musicRecommendations(library, shelves, recent, liked)
+        val picks = musicRecommendations(library, shelves, recent, liked, shown)
         picks.take(1) + library + listOfNotNull(m) + picks.drop(1)
     }
 

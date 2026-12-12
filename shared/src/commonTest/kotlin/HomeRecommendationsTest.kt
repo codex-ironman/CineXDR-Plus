@@ -24,4 +24,29 @@ class HomeRecommendationsTest {
         assertEquals(listOf(pick, extra, other, old), result.single().tracks)
         assertTrue(musicRecommendations(result + first, listOf(row), emptyList(), emptyList()).isEmpty())
     }
+
+    @Test fun impressionsAreBoundedAndPrivate() {
+        val recent = RecentImpressions().forAccount("p", 1)
+        repeat(161) { recent.record(it.toString()) }
+        assertEquals(160, recent.snapshot().size)
+        assertTrue("0" !in recent.snapshot())
+        assertTrue(recent.forAccount("p", 2).snapshot().isEmpty())
+        recent.record("secret")
+        assertTrue(recent.forAccount("another", 2).snapshot().isEmpty())
+    }
+
+    @Test fun refreshFavorsUnseenVideosWithoutEmptyingThePage() {
+        val page = (0..8).map { YouTubeVideo(it.toString(), "test", null, null, null, null, null, false) }
+        val seen = setOf("0", "1")
+        assertEquals(page.drop(2), page.unwatchedFirst(emptyMap(), seen))
+        assertEquals(page.take(2), page.take(2).unwatchedFirst(emptyMap(), seen))
+    }
+
+    @Test fun repeatedRecordingsAndRecentPicksGiveWayToNewSongs() {
+        val row = (0..8).map { Song("$it", "Title $it", "ytmusic", artist = "Artist") }
+        val duplicate = row[4].copy(id = "another", artist = " artist ", title = "TITLE 4")
+        val page = listOf(MusicShelf("Mix", row + duplicate))
+        val picks = musicRecommendations(emptyList(), page, listOf(row[3]), emptyList(), row.take(3).map { it.key }.toSet())
+        assertEquals(row.drop(4), picks.single().tracks)
+    }
 }

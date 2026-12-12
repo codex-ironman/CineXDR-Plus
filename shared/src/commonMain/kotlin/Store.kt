@@ -352,6 +352,7 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
     val live = LiveTv(this)
     /** Music: its sources, the queue and what plays. */
     val music = MusicStore(this)
+    internal val videoImpressions = RecentImpressions()
     /** Every extension there is to install, from the directory's lists. */
     val discovery = Discovery(this)
     fun setPlaylists(block: (List<Playlist>) -> List<Playlist>) = change { it.copy(playlists = block(it.playlists)) }
@@ -2427,7 +2428,7 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
         showHome()
         notice = if (extensions) tr("Reset. Your extensions are kept") else tr("Everything is as on the first day")
     }
-    fun clearHistory() { for (p in saved.history) sync.gone("h", p.title); sync.placesGone(); change(quiet = true) { it.copy(history = emptyList(), marks = emptyMap()) } }
+    fun clearHistory() { videoImpressions.clear(); for (p in saved.history) sync.gone("h", p.title); sync.placesGone(); change(quiet = true) { it.copy(history = emptyList(), marks = emptyMap()) } }
     fun keepWatching() = platform.now().let { now -> saved.history.filter { !live(it.title) && shows(it, now) && opensHere(it.title) } }
     /** The category [t] is in: its Keep watching is that one's. */
     fun mediaOf(t: Title) = prefs.mediaOfTitle(t, source(t.source))

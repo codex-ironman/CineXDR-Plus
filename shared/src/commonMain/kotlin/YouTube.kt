@@ -244,41 +244,80 @@ fun YouTubeScreen(nav: Nav) {
             asked = topics.first().second
         }
     }
-    var endpoint by remember { mutableStateOf("search") }
-    var feedNote by remember { mutableStateOf<String?>(null) }
+    var endpoint by remember(asked, google.sessionRevision, store.saved.profile) { mutableStateOf("search") }
+    var feedNote by remember(asked, google.sessionRevision, store.saved.profile) { mutableStateOf<String?>(null) }
     var again by remember { mutableIntStateOf(0) }
     // Reads whether the person is signed in, and their picture.
     LaunchedEffect(Unit) { runCatching { google.loadAccount() } }
     LaunchedEffect(Unit) { google.warmYouTube() }
     var searching by rememberSaveable { mutableStateOf(false) }
-    var videos by remember { mutableStateOf<List<YouTubeVideo>?>(null) }
-    var shorts by remember { mutableStateOf<List<YouTubeVideo>>(emptyList()) }
-    var next by remember { mutableStateOf<String?>(null) }
+    var videos by remember(asked, google.sessionRevision, store.saved.profile) { mutableStateOf<List<YouTubeVideo>?>(null) }
+    var shorts by remember(asked, google.sessionRevision, store.saved.profile) { mutableStateOf<List<YouTubeVideo>>(emptyList()) }
+    var next by remember(asked, google.sessionRevision, store.saved.profile) { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+    val impressions = store.videoImpressions.forAccount(store.saved.profile, google.sessionRevision)
+    val home = asked == "@home" || (asked == youTubeTopics.first().second && topic == youTubeTopics.first().first)
     fun homeOrder(page: List<YouTubeVideo>): List<YouTubeVideo> =
-        if (store.prefs.history && (asked == "@home" || asked == youTubeTopics.first().second))
-            page.unwatchedFirst(store.saved.marks) else page
+        if (store.prefs.history && home) page.unwatchedFirst(store.saved.marks, impressions.snapshot()) else page
+    var refreshing by remember(asked, again, google.sessionRevision, store.saved.profile) { mutableStateOf(true) }
+    val (pulls, pullMark) = rememberPull(refreshing) { if (!refreshing) again++ }
     LaunchedEffect(asked, again, google.sessionRevision, store.saved.profile) {
         loading = false
-        next = null
-        videos = null; shorts = emptyList(); feedNote = null
-        var f = when (asked) { "@home" -> yt.feed("FEwhat_to_watch"); "@subs" -> yt.feed("FEsubscriptions"); else -> yt.search(asked) }
-        // Not the person's own: said plainly (YouTube didn't take the sign-in, or its feed couldn't be read), then what anyone is shown.
-        if (asked == "@home" || asked == "@subs") feedNote = when {
-            f.loggedOut == true -> tr("YouTube didn't accept your Google sign-in, so this isn't your own feed. Sign out and sign in again.")
-            f.videos.isEmpty() -> tr("Your feed couldn't be read ({1}): popular videos instead.", yt.lastError ?: tr("empty"))
-            else -> null
+        try {
+            var f = when (asked) {
+                "@home" -> yt.feed("FEwhat_to_watch")
+                "@subs" -> yt.feed("FEsubscriptions")
+                else -> yt.search(asked)
+            }
+            val personal = asked == "@home" || asked == "@subs"
+            if (f.videos.isEmpty() && !videos.isNullOrEmpty()) {
+                store.notice = tr("Your feed couldn't be read ({1})", yt.lastError ?: tr("empty"))
+                return@LaunchedEffect
+            }
+            feedNote = when {
+                !personal -> null
+                f.loggedOut == true -> tr("YouTube didn't accept your Google sign-in, so this isn't your own feed. Sign out and sign in again.")
+                f.videos.isEmpty() -> tr("Your feed couldn't be read ({1}): popular videos instead.", yt.lastError ?: tr("empty"))
+                else -> null
+            }
+            if (f.videos.isEmpty() && personal) f = yt.search(youTubeTopics.first().second)
+
+            // Some home requests return the very same page. Try one continuation on manual refresh.
+            val token = f.next
+            if (home && token != null && !videos.isNullOrEmpty()) {
+                val previous = videos.orEmpty().mapTo(hashSetOf()) { it.id }
+                if (f.videos.all { it.id in previous }) {
+                    val more = yt.more(token, f.endpoint)
+                    val fresh = more.videos.filterNot { it.id in previous }
+                    if (fresh.isNotEmpty()) {
+                        f = YouTubeFound(fresh + f.videos, (more.shorts + f.shorts).distinctBy { it.id },
+                            more.next, f.endpoint, f.loggedOut)
+                    }
+                }
+            }
+            videos = homeOrder(f.videos)
+            shorts = homeOrder(f.shorts)
+            next = f.next
+            endpoint = f.endpoint
+        } finally {
+            refreshing = false
         }
-        if (f.videos.isEmpty() && (asked == "@home" || asked == "@subs")) f = yt.search(youTubeTopics.first().second)
-        videos = homeOrder(f.videos); shorts = f.shorts; next = f.next; endpoint = f.endpoint
     }
     val grid = rememberLazyGridState()
+    if (home && store.prefs.history) LaunchedEffect(grid, asked, again, google.sessionRevision, store.saved.profile) {
+        snapshotFlow {
+            if (videos == null) emptyList() else grid.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+                (item.key as? String)?.takeIf { it.startsWith("video:") }?.removePrefix("video:")
+            }
+        }.collect { ids -> ids.forEach(impressions::record) }
+    }
     LaunchedEffect(grid, asked, again, google.sessionRevision, store.saved.profile) {
         val seen = mutableSetOf<String>()
+        var duplicatePages = 0
         snapshotFlow {
             val layout = grid.layoutInfo
             val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
-            next?.takeIf { videos != null && last >= 0 && last >= layout.totalItemsCount - 4 }
+            next?.takeIf { !refreshing && videos != null && last >= 0 && last >= layout.totalItemsCount - 4 }
         }.collect { token ->
             if (token == null || !seen.add(token)) return@collect
             loading = true
@@ -288,7 +327,8 @@ fun YouTubeScreen(nav: Nav) {
                 val combined = (before + homeOrder(f.videos)).distinctBy { it.id }
                 videos = combined
                 shorts = (shorts + f.shorts).distinctBy { it.id }
-                next = f.next?.takeIf { combined.size > before.size && it !in seen }
+                duplicatePages = if (combined.size == before.size) duplicatePages + 1 else 0
+                next = f.next?.takeIf { duplicatePages < 3 && it !in seen }
             } finally { loading = false }
         }
     }
@@ -311,7 +351,7 @@ fun YouTubeScreen(nav: Nav) {
         scope.launch { grid.scrollToItem(0) }
     }
     Box(Modifier.fillMaxSize()) {
-        LazyVerticalGrid(GridCells.Adaptive(if (wide) 340.dp else 600.dp), Modifier.fillMaxSize().ground(), grid,
+        LazyVerticalGrid(GridCells.Adaptive(if (wide) 340.dp else 600.dp), Modifier.fillMaxSize().ground().then(pulls), grid,
             contentPadding = PaddingValues(start = edge, end = edge, bottom = 140.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(if (wide) 28.dp else 22.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.clearOfTop().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -371,12 +411,13 @@ fun YouTubeScreen(nav: Nav) {
             } }
             else if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Txt(tr("Nothing came. Check the internet, or search for something else."), type.body, Modifier.padding(30.dp), 3) }
             else list.forEachIndexed { i, v ->
-                item(key = v.id) { VideoCard(v, wide) { nav.push(Screen.YouTubeWatch(v)) } }
+                item(key = "video:${v.id}") { VideoCard(v, wide) { nav.push(Screen.YouTubeWatch(v)) } }
                 // Shorts after the second video, as YouTube puts them.
                 if (i == 1 && shorts.isNotEmpty()) item(key = "shorts", span = { GridItemSpan(maxLineSpan) }) { ShortsRow(shorts) { nav.push(Screen.YouTubeWatch(it)) } }
             }
             if (loading) item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { Busy() } }
         }
+        pullMark()
         if (scrolled) FeedCapsule(
             home = {
                 focus.clearFocus()
