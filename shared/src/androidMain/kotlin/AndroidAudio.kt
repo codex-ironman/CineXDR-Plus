@@ -30,12 +30,15 @@ class AndroidAudio(private val context: Context) : AudioOut {
     private var controller: Any? = null
 
     private val exo: ExoPlayer by lazy {
-        val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okhttp3.OkHttpClient()).setUserAgent("CineXDR/$APP_VERSION")
+        val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okhttp3.OkHttpClient())
         // Each file asked with the headers its source gave (YouTube's want the name of the app it was given to).
         val asked = androidx.media3.datasource.ResolvingDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(context, GoogleVideoChunks.Factory(http))) { spec ->
             val u = spec.uri.toString()
             val h = headers[u] ?: youTubeStreamHeaders(u)
-            if (h.isEmpty()) spec else spec.withAdditionalHeaders(h)
+            // OkHttpDataSource appends its factory user agent even when a stream supplies one.
+            val hasAgent = h.keys.any { it.equals("User-Agent", true) } ||
+                spec.httpRequestHeaders.keys.any { it.equals("User-Agent", true) }
+            spec.withAdditionalHeaders(if (hasAgent) h else h + ("User-Agent" to "CineXDR/$APP_VERSION"))
         }
         ExoPlayer.Builder(context).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(asked))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
@@ -45,7 +48,10 @@ class AndroidAudio(private val context: Context) : AudioOut {
                         if (reason == Media3Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && currentMediaItemIndex > 0) { removeMediaItems(0, currentMediaItemIndex); events?.followed() }
                     }
                     override fun onPlaybackStateChanged(state: Int) { if (state == Media3Player.STATE_ENDED) events?.ended() }
-                    override fun onPlayerError(error: PlaybackException) { events?.failed(null) }
+                    override fun onPlayerError(error: PlaybackException) {
+                        android.util.Log.w("CineXDR-YT", "music player ${error.errorCodeName}")
+                        events?.failed(null)
+                    }
                 })
             }
     }

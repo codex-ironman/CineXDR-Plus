@@ -136,6 +136,8 @@ interface Platform {
     val inside: PageInside? get() = null
     /** The person waits on what the sources find (a video opening), or no longer does: a site's check is shown to them only meanwhile. */
     fun personWaits(on: Boolean) {}
+    suspend fun musicProbe(stream: MusicStream): Int =
+        send(stream.url, stream.headers + ("Range" to "bytes=0-1"), null, "GET").code
     /** Asks, with [body] as JSON where there is one. Any answer is an answer. */
     suspend fun send(url: String, headers: Map<String, String>, body: String?, method: String? = null): Answer
     /** A YouTube video's streams, as NewPipe's extractor finds them; null where this platform has no extractor. */

@@ -455,37 +455,38 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
         return MusicPage(item.copy(name = title, art = art, sub = page.artist ?: item.sub), songs, about, year, banner = art)
     }
 
-    /** Where each song played lately plays from, and which way it was got: YouTube's addresses last some six hours. */
-    private val streams = LinkedHashMap<String, Triple<Long, MusicStream, Int>>()
-    /** The ways a song's sound is asked for, quickest first: an app's answer needs nothing deciphered; NewPipe deciphers the web's. */
-    private val ways = listOf<suspend (String) -> MusicStream?>(
-        { id -> platform.youTubeAudio(id, cookie(), country())?.let { MusicStream(it.url, it.headers.ifEmpty { youTubeStreamHeaders(it.url) }) } },
-        { id -> fast(id, VR) },
-        { id -> platform.youTube(id, audioOnly = true)?.audio?.let { MusicStream(it.url, it.headers.ifEmpty { youTubeStreamHeaders(it.url) }) } },
-        { id -> fast(id, IOS) },
-    )
+    private data class AudioLink(val at: Long, val stream: MusicStream, val route: Int, val network: Long)
+    private val streams = LinkedHashMap<String, AudioLink>()
+    private enum class AudioRoute { Vision, InnerTubeX, VR, NewPipe, IOS }
+    private suspend fun resolve(id: String, route: AudioRoute): MusicStream? = when (route) {
+        AudioRoute.Vision -> fast(id, VISION)
+        AudioRoute.InnerTubeX -> platform.youTubeAudio(id, cookie(), country())?.let { MusicStream(it.url, it.headers.ifEmpty { youTubeStreamHeaders(it.url) }) }
+        AudioRoute.VR -> fast(id, VR)
+        AudioRoute.NewPipe -> platform.youTube(id, audioOnly = true)?.audio?.let { MusicStream(it.url, it.headers.ifEmpty { youTubeStreamHeaders(it.url) }) }
+        AudioRoute.IOS -> fast(id, IOS)
+    }
     override suspend fun stream(t: Song): MusicStream = streamFrom(t, 0) ?: throw MusicError(tr("This song can't be played now"))
     private suspend fun streamFrom(t: Song, first: Int): MusicStream? {
-        streams[t.id]?.takeIf { platform.now() - it.first < 4 * 3_600_000L && it.third >= first }?.let { return it.second }
-        for (i in first until ways.size) {
-            val got = try { ways[i](t.id) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } ?: continue
-            // Nothing is handed to the player that hasn't given its first bytes: an address can be refused as it comes.
-            if (!serves(got)) continue
-            streams[t.id] = Triple(platform.now(), got, i)
+        val network = platform.videoNetworkId
+        streams[t.id]?.takeIf { it.network == network && platform.now() - it.at in 0L until 4 * 3_600_000L && it.route >= first }?.let { return it.stream }
+        for (route in AudioRoute.entries.drop(first)) {
+            val start = platform.now()
+            val got = musicAttempt(if (route == AudioRoute.Vision) 6000L else 12000L) { resolve(t.id, route) }
+            val status = got?.let { musicAttempt(5000L) { platform.musicProbe(it) } }
+            println("CineXDR-YT music ${t.id} $route ${platform.now() - start}ms HTTP=${status ?: if (got == null) "no_link" else "probe_failed"}")
+            if (got == null || status !in listOf(200, 206)) continue
+            streams[t.id] = AudioLink(platform.now(), got, route.ordinal, network)
             while (streams.size > 60) streams.remove(streams.keys.first())
             return got
         }
         return null
     }
-    private suspend fun serves(m: MusicStream): Boolean = try {
-        withTimeout(8_000) { platform.send(m.url, m.headers + ("Range" to "bytes=0-1"), null, "GET") }.let { it.ok || it.code == 206 }
-    } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
-    /** The song's sound the next way, after the player couldn't play what the last way gave; null when no way is left. */
+    /** Continue with the next route unless the connection changed since the link was issued. */
     suspend fun fallback(t: Song): MusicStream? {
         val last = streams.remove(t.id)
-        last?.second?.url?.let { platform.youTubeRefused(it) }
-        val after = (last?.third ?: 0) + 1
-        return if (after >= ways.size) null else streamFrom(t, after)
+        if (last != null && last.network != platform.videoNetworkId) return streamFrom(t, 0)
+        if (last?.route == AudioRoute.InnerTubeX.ordinal) platform.youTubeRefused(last.stream.url)
+        return streamFrom(t, (last?.route ?: 0) + 1)
     }
     /** The next song's address, asked while this one plays. */
     suspend fun warm(t: Song) { runCatching { stream(t) } }
@@ -498,15 +499,29 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
 
     /** The best sound file one of YouTube's apps is given for [videoId]; null where it is refused one. */
     private suspend fun fast(videoId: String, app: App): MusicStream? = try {
+        val vid = if (app === VISION) withContext(Dispatchers.Main.immediate) {
+            warmYouTube()
+            visitor ?: withTimeoutOrNull(350L) { visitorRequest?.await() }
+        } else visitor
         val body = buildJsonObject {
             put("videoId", videoId); put("contentCheckOk", true); put("racyCheckOk", true)
-            putJsonObject("context") { putJsonObject("client") { put("clientName", app.name); put("clientVersion", app.version); put("hl", "en"); visitor?.let { put("visitorData", it) }; app.extra(this) } }
+            putJsonObject("context") { putJsonObject("client") { put("clientName", app.name); put("clientVersion", app.version); put("hl", "en"); vid?.let { put("visitorData", it) }; app.extra(this) } }
         }.toString()
-        val a = withTimeout(12_000) { platform.send("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", mapOf("Content-Type" to "application/json", "User-Agent" to app.agent), body) }
+        val headers = buildMap {
+            put("Content-Type", "application/json")
+            put("User-Agent", app.agent)
+            if (app === VISION) {
+                put("X-Youtube-Client-Name", "101")
+                put("X-Youtube-Client-Version", app.version)
+                vid?.let { put("X-Goog-Visitor-Id", it) }
+            }
+        }
+        val a = platform.send("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", headers, body)
         val o = ytLax.parseToJsonElement(a.text).jsonObject
         if (o.o("playabilityStatus").s("status") != "OK") null
         else o.o("streamingData").a("adaptiveFormats").orEmpty().mapNotNull { it as? JsonObject }
             .filter { it.s("mimeType")?.startsWith("audio/") == true && it.s("url") != null }
+            .filter { it.o("audioTrack")?.get("audioIsDefault")?.jsonPrimitive?.booleanOrNull != false }
             .maxByOrNull { ((it["bitrate"] as? JsonPrimitive)?.intOrNull ?: 0) + if (it.s("mimeType")?.contains("mp4") == true) 0 else 10_000 }
             ?.s("url")?.let { MusicStream(it, youTubeStreamHeaders(it)) }
     } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }

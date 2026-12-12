@@ -124,6 +124,17 @@ class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Pla
         } else call.execute().use { Answer(it.code, it.body.bytes()) }
     }
 
+    // Read only the first bytes even if a server ignores Range and offers the entire song.
+    override suspend fun musicProbe(stream: MusicStream): Int {
+        val request = Request.Builder().url(stream.url).apply {
+            stream.headers.forEach { (k, v) -> header(k, v) }
+            header("Range", "bytes=0-1")
+        }.build()
+        return http.newCall(request).awaitBody { response ->
+            if (response.isSuccessful && !response.body.source().request(1L)) 0 else response.code
+        }
+    }
+
     // Let swiping away from a video or cancelling a feed request stop its network work too.
     private suspend fun <T> okhttp3.Call.awaitBody(read: (okhttp3.Response) -> T): T =
         suspendCancellableCoroutine { pending ->
