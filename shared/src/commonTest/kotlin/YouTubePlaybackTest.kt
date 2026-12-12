@@ -12,18 +12,7 @@ class YouTubePlaybackTest {
             youtubeSignature(1700000000, "secret", "https://www.youtube.com", "123"))
     }
 
-    @Test fun segmentIndex() {
-        fun box(name: String, size: Int) = byteArrayOf(0, 0, 0, size.toByte()) + name.encodeToByteArray() + ByteArray(size - 8)
-        val prefix = box("ftyp", 12) + box("moov", 20) + box("sidx", 44)
-        assertEquals(32..75, sidxRange(prefix))
-        assertNull(sidxRange(prefix.copyOf(75)))
-        assertNull(sidxRange(ByteArray(20)))
-        assertNull(sidxRange(box("sidx", 44)))
-        val video = YouTubeFile("https://example.org/v?a=1&b=2", mime = """video/mp4; codecs="avc1.640028"""")
-        val xml = assertNotNull(dashTrack(video, "video", 32..75))
-        assertTrue("a=1&amp;b=2" in xml)
-        assertTrue("""indexRange="32-75"""" in xml)
-        assertTrue("""range="0-31"""" in xml)
-        assertNull(dashTrack(video, "audio", 32..75))
+    @Test fun playbackOrder() {
+        assertEquals(listOf("visionOS", "NewPipe", "InnerTubeX"), youtubeClients)
     }
 }

@@ -32,7 +32,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     val v = s.video
     val t = remember(v.id) { youTubeTitle(v) }
     val episode = remember(v.id) { Episode(v.title, null, null, t.url, null, null, null) }
-    val player = store.platform.rememberPlayer(store.prefs.buffer, store.prefs.software)
+    val player = key(v.id) { store.platform.rememberPlayer(store.prefs.buffer, store.prefs.software) }
     val google = store.music.sources.youtube
     val yt = remember { YouTubeVideos(store.platform) { google.youTubeAuth() } }
     var about by remember(v.id) { mutableStateOf<YouTubeAbout?>(null) }
@@ -57,7 +57,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     // How long each step took, in the Logs, to find what is slow.
     val began = remember(v.id) { store.platform.now() }
     fun wayOf(x: Stream?) = x?.youtubeClient ?: "trailers"
-    LaunchedEffect(player.showing) { if (player.showing) println("CineXDR-YT ${v.id}: picture startup=${store.platform.now() - openedAt}ms total= ${store.platform.now() - began} ms (${wayOf(streams?.links?.getOrNull(at))})") }
+    LaunchedEffect(v.id, player.showing) { if (player.showing) println("CineXDR-YT ${v.id}: picture startup=${store.platform.now() - openedAt}ms total= ${store.platform.now() - began} ms (${wayOf(streams?.links?.getOrNull(at))})") }
     LaunchedEffect(v.id) {
         val got = runCatching { store.streams(t, t.url) }.getOrNull()
         println("CineXDR-YT ${v.id}: streams after ${store.platform.now() - began} ms (${wayOf(got?.links?.firstOrNull())})")
@@ -67,7 +67,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
         open(list, 0, store.progress(t)?.positionMs?.takeIf { it > 0 } ?: 0)
     }
     // One that won't play, or doesn't start in 15 seconds: YouTube refused that way for this video (each of its sizes alike), so
-    // the next way is asked: InnerTubeX, visionOS, NewPipe. A picture
+    // the next way is asked: visionOS, NewPipe, InnerTubeX. A picture
     // this phone can't decode tries the next size of the same way first.
     val tried = remember(v.id) { mutableSetOf<String>() }
     LaunchedEffect(v.id) {
@@ -87,13 +87,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
             if (tried.isEmpty()) tried.addAll(youtubeClients.takeWhile { it != way })
             tried += way
             println("CineXDR-YT ${v.id}: ${if (stalled) "no start" else "failed ($failed)"} by $way at ${l.links.getOrNull(at)?.quality}p")
-            if (current?.dashXml != null && failed != Failure.Decode) {
-                val progressive = l.copy(links = l.links.map { it.copy(dashXml = null) })
-                streams = progressive
-                println("CineXDR-YT ${v.id}: retrying InnerTubeX without DASH")
-                open(progressive, at, from)
-                continue
-            }
+            if (way == "visionOS" && failed != Failure.Decode) google.forgetVideo(v.id)
             if (failed == Failure.Decode && at + 1 < l.links.size && wayOf(l.links[at + 1]) == way) { open(l, at + 1, from); continue }
             error = null
             var next: Streams? = null
@@ -103,6 +97,8 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
                     { google.cookieNow() }, { google.quickVideo(it) })
                 if (next != null) break
             }
+            // A quality selection may have opened a new stream while extraction was running.
+            if (handled != seq) continue
             if (next != null) {
                 val n = next.copy(links = youTubeOrder(next.links, store.prefs.ytQuality))
                 streams = n

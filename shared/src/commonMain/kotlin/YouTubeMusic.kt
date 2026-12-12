@@ -507,6 +507,9 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
     /** Asked ahead, as a finger comes down on a video. */
     /** The visitor's id, asked once ahead so the first video doesn't wait for it. */
     fun warmYouTube() { if (visitor == null) quickScope.launch { runCatching { visitorId() } } }
+    /** Called on the UI thread when a cached signed URL failed in the player. */
+    fun forgetVideo(videoId: String) { quick.remove(videoId) }
+
     fun warmVideo(videoId: String) { if (quick[videoId] == null && quickAsking[videoId] == null) quickScope.launch { runCatching { quickVideo(videoId) } } }
     private val quick = LinkedHashMap<String, Pair<Long, Streams>>()
     private val quickAsking = HashMap<String, kotlinx.coroutines.Deferred<Streams?>>()
@@ -532,7 +535,8 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
     }
     private suspend fun askQuickIn(videoId: String): Streams? {
         val app = VISION
-        val vid = visitorId()
+        // A slow visitor lookup should not prevent a player request.
+        val vid = kotlinx.coroutines.withTimeoutOrNull(2500L) { visitorId() }
         val body = buildJsonObject {
             put("videoId", videoId); put("contentCheckOk", true); put("racyCheckOk", true)
             putJsonObject("context") { putJsonObject("client") { put("clientName", app.name); put("clientVersion", app.version); put("hl", platform.language.substringBefore('-').ifEmpty { "en" }); vid?.let { put("visitorData", it) }; app.extra(this) } }
@@ -593,7 +597,7 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
 }
 
 /** A file of a YouTube video, and how it is asked for. */
-data class YouTubeFile(val url: String, val headers: Map<String, String> = emptyMap(), val mime: String? = null, val lang: String? = null, val dashXml: String? = null)
+data class YouTubeFile(val url: String, val headers: Map<String, String> = emptyMap(), val mime: String? = null, val lang: String? = null)
 /** What NewPipe's extractor finds for a YouTube video: its sound, each size of its picture, a live stream's address. */
 data class YouTubeMedia(
     val title: String?, val channel: String?, val art: String?, val ms: Long,

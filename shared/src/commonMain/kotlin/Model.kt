@@ -108,8 +108,7 @@ fun dubTag(dub: List<String>?): String? = listOfNotNull("DUB".takeIf { dub?.cont
     /** A torrent's file, by its name, where the add-on says which. */ val file: String? = null,
     /** Its sound in files of their own, beside the picture (Aniyomi's audio tracks, CloudStream's audioTracks), asked with the same headers. */ val audio: List<AudioFile> = emptyList(),
     /** What gave it, as the list of streams is narrowed by: an add-on, a scraper, an extension's server; null where none says. */ val from: String? = null,
-    val youtubeClient: String? = null,
-    @kotlinx.serialization.Transient val dashXml: String? = null)
+    val youtubeClient: String? = null)
 @Serializable @Immutable data class AudioFile(val lang: String, val url: String)
 /**
  * A name as a site wrote it for its own page: "English &nbsp; <i class="fa fa-check"></i> 5" becomes "English 5".

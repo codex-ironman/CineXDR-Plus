@@ -50,11 +50,11 @@ internal suspend fun youtubeAttempt(platform: Platform, id: String, client: Stri
     cookie: suspend () -> String?, quick: suspend (String) -> Streams?): Streams? {
     val start = platform.now()
     val result = try {
-        kotlinx.coroutines.withTimeoutOrNull(if (client == "InnerTubeX") 8000L else 16000L) {
+        kotlinx.coroutines.withTimeoutOrNull(if (client == "visionOS") 14000L else 26000L) {
             when (client) {
                 "InnerTubeX" -> platform.youTubeVideo(id, height, cookie())?.let { (v, a) ->
                     val audio = a?.takeIf { it.url != v.url }?.let { listOf(AudioFile(tr("Original"), it.url)) }.orEmpty()
-                    Streams(listOf(Stream("YouTube HD", v.url, height, "VIDEO", v.headers, false, audio = audio, from = "YouTube", dashXml = v.dashXml)), emptyList())
+                    Streams(listOf(Stream("YouTube HD", v.url, height, "VIDEO", v.headers, false, audio = audio, from = "YouTube")), emptyList())
                 }
                 "visionOS" -> quick(id)
                 else -> platform.youTube(id)?.let { m ->
@@ -63,15 +63,19 @@ internal suspend fun youtubeAttempt(platform: Platform, id: String, client: Stri
                 }
             }
         }
-    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+    } catch (e: CancellationException) {
+        // A cancelled prefetch can fail independently of the screen that awaited it.
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         null
-    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+    } catch (e: Exception) {
+        println("CineXDR-YT $id $client extraction failed: ${e::class.simpleName}")
+        null
+    }
     println("CineXDR-YT $id $client extraction=${platform.now() - start}ms links=${result?.links?.size ?: 0}")
     return result?.takeIf { it.links.isNotEmpty() }?.let { r -> r.copy(links = r.links.map { it.copy(youtubeClient = client) }) }
 }
 
-internal val youtubeClients = listOf("InnerTubeX", "visionOS", "NewPipe")
+internal val youtubeClients = listOf("visionOS", "NewPipe", "InnerTubeX")
 
 suspend fun youTubeStreams(platform: Platform, trailers: Trailers, data: String, height: Int = 1080,
     cookie: suspend () -> String? = { null }, quick: suspend (String) -> Streams? = { null }): Streams {
