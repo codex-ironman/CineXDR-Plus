@@ -93,6 +93,8 @@ sealed interface Screen {
     data object Me : Screen
     /** An address to play, typed in. */
     data object PlayLink : Screen
+    /** A YouTube video's own page: it plays at the top, what to watch next below. */
+    class YouTubeWatch(val video: YouTubeVideo) : Screen
     /** Every live channel. */
     /** iptv-org's free channels, by country. */
     /** Explore's own search: TMDB's titles, or AniList's for [anime]. */
@@ -318,6 +320,7 @@ fun App(store: Store) {
                     Screen.Profiles -> ProfilesScreen(nav)
                     Screen.Me -> ProfilePage(nav)
                     Screen.PlayLink -> PlayLinkPage(nav)
+                    is Screen.YouTubeWatch -> CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) { YouTubeWatchScreen(top, nav) }
                     is Screen.LiveChannels -> kept.SaveableStateProvider("live") { LiveScreen(top, nav) }
                     is Screen.ExploreFind -> kept.SaveableStateProvider("explore find:${top.what}") { ExploreFindScreen(top, nav) }
                     is Screen.LiveCountries -> kept.SaveableStateProvider("live countries") { LiveCountriesScreen(top, nav) }

@@ -87,13 +87,30 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
         }
         val a = withTimeout(20_000) { platform.send("https://www.youtube.com/youtubei/v1/$endpoint?prettyPrint=false", headers, b) }
         // The sign-in refused (ended, say): asked again as anyone, so something comes.
-        if (!a.ok && mine != null && endpoint == "search") ask(endpoint, false, body)
+        if (!a.ok && mine != null && endpoint != "browse") ask(endpoint, false, body)
         else if (!a.ok) null else withContext(Dispatchers.Default) { ytLax.parseToJsonElement(a.text) }
     } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
 
     suspend fun search(query: String): YouTubeFound = read(ask("search", true) { put("query", query) }, "search")
     /** The person's own: YouTube's home (recommended for them) or their subscriptions' newest; empty when not signed in. */
     suspend fun feed(browseId: String): YouTubeFound = if (auth() == null) YouTubeFound(emptyList(), emptyList(), null) else read(ask("browse", true) { put("browseId", browseId) }, "browse")
+    /** The watch page's own: what plays next, the channel's face and following, the video's words and counts. */
+    suspend fun watch(id: String): YouTubeAbout {
+        val root = ask("next", true) { put("videoId", id) }
+        fun find(x: JsonElement?, key: String): JsonObject? = when (x) {
+            is JsonObject -> x[key] as? JsonObject ?: x.values.firstNotNullOfOrNull { find(it, key) }
+            is JsonArray -> x.firstNotNullOfOrNull { find(it, key) }
+            else -> null
+        }
+        val owner = find(root, "videoOwnerRenderer")
+        val avatar = ((owner?.o("thumbnail")?.get("thumbnails")) as? JsonArray)?.mapNotNull { it as? JsonObject }?.maxByOrNull { (it["width"] as? JsonPrimitive)?.intOrNull ?: 0 }?.s("url")
+        val primary = find(root, "videoPrimaryInfoRenderer")
+        val views = primary.o("viewCount").o("videoViewCountRenderer").let { it.o("shortViewCount").text() ?: it.o("viewCount").text() }
+        val date = primary.o("relativeDateText").text() ?: primary.o("dateText").text()
+        val words = find(root, "videoSecondaryInfoRenderer").o("attributedDescription").s("content")
+        val next = read(root?.let { find(it, "secondaryResults") ?: it }, "next").videos.filter { it.id != id }
+        return YouTubeAbout(next, avatar?.let { if (it.startsWith("//")) "https:$it" else it }, owner.o("subscriberCountText").text(), words, views, date)
+    }
     suspend fun more(token: String, endpoint: String = "search"): YouTubeFound = read(ask(endpoint, true) { put("continuation", token) }, endpoint)
 
     private fun read(root: JsonElement?, endpoint: String): YouTubeFound {
@@ -112,6 +129,16 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
                             v.o("shortViewCountText").text() ?: v.o("viewCountText").text(), v.o("publishedTimeText").text(),
                             "BADGE_STYLE_TYPE_LIVE_NOW" in v.toString(), avatar?.let { if (it.startsWith("//")) "https:$it" else it },
                         )
+                        return
+                    }
+                    // What plays next, as the watch page listed it.
+                    x.o("compactVideoRenderer")?.let { v ->
+                        val id = v.s("videoId") ?: return@let
+                        val avatar = biggest(v.o("channelThumbnail"))
+                        out += YouTubeVideo(id, v.o("title").text() ?: return@let, v.o("longBylineText").text() ?: v.o("shortBylineText").text(),
+                            biggest(v.o("thumbnail"))?.substringBefore("?") ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg", v.o("lengthText").text(),
+                            v.o("shortViewCountText").text() ?: v.o("viewCountText").text(), v.o("publishedTimeText").text(), "LIVE" in (v["badges"]?.toString() ?: ""),
+                            avatar?.let { if (it.startsWith("//")) "https:$it" else it })
                         return
                     }
                     // A video as YouTube's home lays them out now (a lockup): its picture, its channel's face, its lines.
@@ -231,9 +258,9 @@ fun YouTubeScreen(nav: Nav) {
         } }
         else if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Txt(tr("Nothing came. Check the internet, or search for something else."), type.body, Modifier.padding(30.dp), 3) }
         else list.forEachIndexed { i, v ->
-            item(key = v.id) { VideoCard(v, wide) { nav.push(playYouTube(store, v)) } }
+            item(key = v.id) { VideoCard(v, wide) { nav.push(Screen.YouTubeWatch(v)) } }
             // Shorts after the second video, as YouTube puts them.
-            if (i == 1 && shorts.isNotEmpty()) item(key = "shorts", span = { GridItemSpan(maxLineSpan) }) { ShortsRow(shorts) { nav.push(playYouTube(store, it)) } }
+            if (i == 1 && shorts.isNotEmpty()) item(key = "shorts", span = { GridItemSpan(maxLineSpan) }) { ShortsRow(shorts) { nav.push(Screen.YouTubeWatch(it)) } }
         }
         if (loading) item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { Busy() } }
     }
