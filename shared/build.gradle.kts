@@ -62,6 +62,10 @@ kotlin {
             // The proxy set in the app, for its browser too (Apache-2.0).
             implementation("androidx.webkit:webkit:1.14.0")
             implementation("androidx.media3:media3-exoplayer:1.11.1")
+            // YouTube's streams as BitChord gets them (InnerTubeX, GPL-3.0) and the HTTP client it asks with.
+            implementation("com.github.MetrolistGroup.innertubex:innertubex-android:v0.7.0")
+            implementation("io.ktor:ktor-client-core:3.5.2"); implementation("io.ktor:ktor-client-okhttp:3.5.2")
+            implementation("io.ktor:ktor-client-content-negotiation:3.5.2"); implementation("io.ktor:ktor-serialization-kotlinx-json:3.5.2")
             implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
             implementation("androidx.media3:media3-exoplayer-dash:1.11.1")
             implementation("androidx.media3:media3-datasource-okhttp:1.11.1")

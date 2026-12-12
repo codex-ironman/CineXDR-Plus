@@ -135,6 +135,12 @@ interface Platform {
     suspend fun send(url: String, headers: Map<String, String>, body: String?, method: String? = null): Answer
     /** A YouTube video's streams, as NewPipe's extractor finds them; null where this platform has no extractor. */
     suspend fun youTube(id: String, audioOnly: Boolean = false): YouTubeMedia? = null
+    /** A YouTube video's best sound as BitChord gets it (InnerTubeX, with a PO token); null where this platform can't. */
+    suspend fun youTubeAudio(id: String, cookie: String?, region: String?): YouTubeFile? = null
+    /** A YouTube video's picture of at most [maxHeight] lines and its sound, the same way; null where this platform can't. */
+    suspend fun youTubeVideo(id: String, maxHeight: Int, cookie: String?): Pair<YouTubeFile, YouTubeFile?>? = null
+    /** The player was refused this YouTube address: the way it was got is skipped a while. */
+    fun youTubeRefused(url: String) {}
     /** Google's own sign-in page, for YouTube Music; the cookies it leaves, or null where there is none (or it was closed). */
     suspend fun googleSignIn(): String? = null
     fun socket(url: String, onText: (String) -> Unit, onEnd: (code: Int) -> Unit): Socket

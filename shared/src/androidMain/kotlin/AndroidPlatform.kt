@@ -67,6 +67,15 @@ private const val AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (K
 
 class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Platform {
     override suspend fun youTube(id: String, audioOnly: Boolean): YouTubeMedia? = NewPipeYouTube.media(id, audioOnly)
+    private val yt by lazy { com.cinexdr.yt.YtStreams.also { it.init(context) } }
+    private fun ytLang() = java.util.Locale.getDefault().language.ifEmpty { "en" }
+    private fun ytRegion() = java.util.Locale.getDefault().country.takeIf { it.length == 2 }
+    private fun ytFile(f: com.cinexdr.yt.YtFound) = YouTubeFile(f.url, f.headers.ifEmpty { youTubeStreamHeaders(f.url) }, f.mime)
+    override suspend fun youTubeAudio(id: String, cookie: String?, region: String?): YouTubeFile? =
+        yt.audio(id, cookie, region ?: ytRegion(), ytLang())?.let(::ytFile)
+    override suspend fun youTubeVideo(id: String, maxHeight: Int, cookie: String?): Pair<YouTubeFile, YouTubeFile?>? =
+        yt.video(id, maxHeight, cookie, ytRegion(), ytLang())?.let { (v, a) -> ytFile(v) to a?.let(::ytFile) }
+    override fun youTubeRefused(url: String) { if ("googlevideo.com" in url) yt.refusedUrl(url) }
     override suspend fun googleSignIn(): String? {
         GoogleSignIn.waiting?.complete(null)
         val wait = kotlinx.coroutines.CompletableDeferred<String?>().also { GoogleSignIn.waiting = it }

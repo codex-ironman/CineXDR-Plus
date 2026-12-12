@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.serialization.json.*
 
 /** YouTube's videos, played in the app's own player: a title of this source, its data "yt:" and the video's id. */
@@ -42,15 +43,24 @@ fun playYouTube(store: Store, v: YouTubeVideo): Screen {
 }
 
 /** What a YouTube title plays: NewPipe's streams, each size with its sound beside it; else YouTube's own small ones. */
-suspend fun youTubeStreams(platform: Platform, trailers: Trailers, data: String): Streams {
+suspend fun youTubeStreams(platform: Platform, trailers: Trailers, data: String): Streams = kotlinx.coroutines.coroutineScope {
     val id = data.removePrefix("yt:")
+    // Asked both ways at once: NewPipe's every size and language, and BitChord's way (InnerTubeX) as one to fall back on.
+    val other = async { runCatching { platform.youTubeVideo(id, 1080, null) }.getOrNull() }
     val m = runCatching { platform.youTube(id) }.getOrNull()
-    if (m != null && (m.videos.isNotEmpty() || m.live != null)) {
-        val links = m.live?.let { listOf(Stream("YouTube " + tr("Live"), it, 1080, if (it.contains(".mpd")) "DASH" else "M3U8", emptyMap(), false, from = "YouTube")) }.orEmpty() + m.videos
+    // NewPipe's came: the other way is waited for only a moment more, so the video isn't kept waiting.
+    val ok = m != null && (m.videos.isNotEmpty() || m.live != null)
+    val got = if (ok) kotlinx.coroutines.withTimeoutOrNull(2_500) { other.await() }.also { if (it == null) other.cancel() } else other.await()
+    val extra = got?.let { (v, a) ->
+        listOf(Stream("YouTube " + tr("HD (other way)"), v.url, 1080, "VIDEO", v.headers, false, audio = a?.let { listOf(AudioFile(tr("Original"), it.url)) }.orEmpty(), from = "YouTube"))
+    }.orEmpty()
+    if (m != null && ok) {
+        val links = m.live?.let { listOf(Stream("YouTube " + tr("Live"), it, 1080, if (it.contains(".mpd")) "DASH" else "M3U8", emptyMap(), false, from = "YouTube")) }.orEmpty() + m.videos + extra
         val subs = m.subtitles.map { Subtitle(it.lang ?: "Subtitles", it.url) }
-        return Streams(links, subs)
+        return@coroutineScope Streams(links, subs)
     }
-    return trailers.streams(data)
+    if (extra.isNotEmpty()) return@coroutineScope Streams(extra, emptyList())
+    trailers.streams(data)
 }
 
 private val ytLax = Json { ignoreUnknownKeys = true }

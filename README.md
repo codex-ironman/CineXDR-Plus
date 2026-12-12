@@ -37,4 +37,5 @@ Code: `shared/src/commonMain/kotlin/Portal.kt` (app side), `portal/` (server + a
 ## Music & YouTube
 
 - **YouTube Music** (Music tab, built in): home, search, albums, artists, playlists, radio after the last song. Reading YouTube Music's answers and the music interface follow [BitChord](https://github.com/kushagrasinghx/BitChord) (GPL-3.0).
+- **YouTube streams**: BitChord's PO-token WebView and stream resolver, with [InnerTubeX](https://github.com/MetrolistGroup/innertubex) (GPL-3.0), in `shared/src/androidMain/kotlin/yt/`.
 - **YouTube** (its own category in the switcher): search and subjects; videos play in the app's player through [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0).

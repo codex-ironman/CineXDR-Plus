@@ -378,6 +378,7 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
     private val streams = LinkedHashMap<String, Triple<Long, MusicStream, Int>>()
     /** The ways a song's sound is asked for, quickest first: an app's answer needs nothing deciphered; NewPipe deciphers the web's. */
     private val ways = listOf<suspend (String) -> MusicStream?>(
+        { id -> platform.youTubeAudio(id, cookie(), country())?.let { MusicStream(it.url, it.headers.ifEmpty { youTubeStreamHeaders(it.url) }) } },
         { id -> fast(id, VR) },
         { id -> platform.youTube(id, audioOnly = true)?.audio?.let { MusicStream(it.url, it.headers.ifEmpty { youTubeStreamHeaders(it.url) }) } },
         { id -> fast(id, IOS) },
@@ -400,8 +401,9 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
     } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
     /** The song's sound the next way, after the player couldn't play what the last way gave; null when no way is left. */
     suspend fun fallback(t: Song): MusicStream? {
-        val after = (streams[t.id]?.third ?: 0) + 1
-        streams.remove(t.id)
+        val last = streams.remove(t.id)
+        last?.second?.url?.let { platform.youTubeRefused(it) }
+        val after = (last?.third ?: 0) + 1
         return if (after >= ways.size) null else streamFrom(t, after)
     }
     /** The next song's address, asked while this one plays. */

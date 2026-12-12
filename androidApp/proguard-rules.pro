@@ -30,3 +30,10 @@
 -dontwarn jdk.dynalink.**
 -dontwarn org.jsoup.**
 -dontwarn com.google.re2j.**
+
+# YouTube's streams (InnerTubeX, from BitChord): its JavaScript engine is reached from native code, the PO-token page calls back by name.
+-keep class com.metrolist.** { *; }
+-keep class com.dokar.quickjs.** { *; }
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
+-dontwarn io.ktor.**
+-dontwarn com.metrolist.**
