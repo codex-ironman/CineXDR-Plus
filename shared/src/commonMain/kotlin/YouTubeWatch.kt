@@ -56,8 +56,8 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     LaunchedEffect(about, player.playing) { if (player.playing) about?.related?.take(2)?.forEach { google.warmVideo(it.id) } }
     // How long each step took, in the Logs, to find what is slow.
     val began = remember(v.id) { store.platform.now() }
-    fun wayOf(x: Stream?): String = when { x == null -> "?"; "c=VISIONOS" in x.url -> "visionOS"; "other way" in x.name -> "InnerTubeX"; else -> "NewPipe" }
-    LaunchedEffect(player.showing) { if (player.showing) println("CineXDR-YT ${v.id}: picture after ${store.platform.now() - began} ms (${wayOf(streams?.links?.getOrNull(at))})") }
+    fun wayOf(x: Stream?) = x?.youtubeClient ?: "trailers"
+    LaunchedEffect(player.showing) { if (player.showing) println("CineXDR-YT ${v.id}: picture startup=${store.platform.now() - openedAt}ms total= ${store.platform.now() - began} ms (${wayOf(streams?.links?.getOrNull(at))})") }
     LaunchedEffect(v.id) {
         val got = runCatching { store.streams(t, t.url) }.getOrNull()
         println("CineXDR-YT ${v.id}: streams after ${store.platform.now() - began} ms (${wayOf(got?.links?.firstOrNull())})")
@@ -67,7 +67,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
         open(list, 0, store.progress(t)?.positionMs?.takeIf { it > 0 } ?: 0)
     }
     // One that won't play, or doesn't start in 15 seconds: YouTube refused that way for this video (each of its sizes alike), so
-    // the next way is asked: YouTube's visionOS app, BitChord's InnerTubeX (with a PO token, as Music plays), NewPipe. A picture
+    // the next way is asked: InnerTubeX, visionOS, NewPipe. A picture
     // this phone can't decode tries the next size of the same way first.
     val tried = remember(v.id) { mutableSetOf<String>() }
     LaunchedEffect(v.id) {
@@ -81,24 +81,33 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
             if (failed == null && !stalled) continue
             handled = seq
             val from = player.positionMs.coerceAtLeast(0)
-            val way = wayOf(l.links.getOrNull(at)); tried += way
+            val current = l.links.getOrNull(at)
+            val way = wayOf(current)
+            // Extraction already exhausted earlier clients before the initial stream was opened.
+            if (tried.isEmpty()) tried.addAll(youtubeClients.takeWhile { it != way })
+            tried += way
             println("CineXDR-YT ${v.id}: ${if (stalled) "no start" else "failed ($failed)"} by $way at ${l.links.getOrNull(at)?.quality}p")
+            if (current?.dashXml != null && failed != Failure.Decode) {
+                val progressive = l.copy(links = l.links.map { it.copy(dashXml = null) })
+                streams = progressive
+                println("CineXDR-YT ${v.id}: retrying InnerTubeX without DASH")
+                open(progressive, at, from)
+                continue
+            }
             if (failed == Failure.Decode && at + 1 < l.links.size && wayOf(l.links[at + 1]) == way) { open(l, at + 1, from); continue }
             error = null
-            var next: List<Stream> = emptyList()
-            for (w in listOf("visionOS", "InnerTubeX", "NewPipe").filter { it !in tried }) {
+            var next: Streams? = null
+            for (w in youtubeClients.filter { it !in tried }) {
                 tried += w
-                next = when (w) {
-                    "visionOS" -> runCatching { google.quickVideo(v.id) }.getOrNull()?.links.orEmpty()
-                    "InnerTubeX" -> runCatching { store.platform.youTubeVideo(v.id, store.prefs.ytQuality.coerceIn(360, 1080), google.cookieNow()) }.getOrNull()?.let { (vid, a) ->
-                        listOf(Stream("YouTube " + tr("HD (other way)"), vid.url, store.prefs.ytQuality.coerceIn(360, 1080), "VIDEO", vid.headers, false, audio = a?.let { listOf(AudioFile(tr("Original"), it.url)) }.orEmpty(), from = "YouTube"))
-                    }.orEmpty()
-                    else -> runCatching { store.platform.youTube(v.id) }.getOrNull()?.let { m -> m.videos + listOfNotNull(m.live?.let { Stream("YouTube " + tr("Live"), it, 1080, if (it.contains(".mpd")) "DASH" else "M3U8", emptyMap(), false, from = "YouTube") }) }.orEmpty()
-                }
-                println("CineXDR-YT ${v.id}: $w gave ${next.size}")
-                if (next.isNotEmpty()) break
+                next = youtubeAttempt(store.platform, v.id, w, store.prefs.ytQuality.coerceIn(360, 1080),
+                    { google.cookieNow() }, { google.quickVideo(it) })
+                if (next != null) break
             }
-            if (next.isNotEmpty()) { val n = l.copy(links = youTubeOrder(next, store.prefs.ytQuality)); streams = n; open(n, 0, from) }
+            if (next != null) {
+                val n = next.copy(links = youTubeOrder(next.links, store.prefs.ytQuality))
+                streams = n
+                open(n, 0, from)
+            }
             else if (at + 1 < l.links.size) open(l, at + 1, from)
             else error = tr("This video can't be played now")
         }

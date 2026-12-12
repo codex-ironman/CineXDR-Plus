@@ -74,7 +74,13 @@ class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Pla
     override suspend fun youTubeAudio(id: String, cookie: String?, region: String?): YouTubeFile? =
         yt.audio(id, cookie, region ?: ytRegion(), ytLang())?.let(::ytFile)
     override suspend fun youTubeVideo(id: String, maxHeight: Int, cookie: String?): Pair<YouTubeFile, YouTubeFile?>? =
-        yt.video(id, maxHeight, cookie, ytRegion(), ytLang())?.let { (v, a) -> ytFile(v) to a?.let(::ytFile) }
+        yt.video(id, maxHeight, cookie, ytRegion(), ytLang())?.let { (v, a) ->
+            val video = ytFile(v)
+            val audio = a?.let(::ytFile)
+            val xml = audio?.takeIf { it.url != video.url }?.let { http.youtubeDash(video, it) }
+            android.util.Log.d("CineXDR-YT", "$id InnerTubeX DASH=${xml != null}")
+            video.copy(dashXml = xml) to audio
+        }
     override fun youTubeWarm(id: String) = NewPipeYouTube.warm(id)
     override fun youTubeRefused(url: String) { if ("googlevideo.com" in url) yt.refusedUrl(url) }
     override suspend fun googleSignIn(): String? {
@@ -958,7 +964,18 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
             }).build()
         // Its sound in files of their own (Aniyomi's audio tracks): played together with the picture, each a track to choose.
         // From the start, a stream's own beginning: for a live one its edge, not the oldest piece its playlist still has, which falls behind at once.
-        if (stream.audio.isEmpty()) { if (startMs > 0) exo.setMediaItem(item, startMs) else exo.setMediaItem(item) }
+        val dash = stream.dashXml?.let { xml ->
+            runCatching {
+                val manifest = androidx.media3.exoplayer.dash.manifest.DashManifestParser()
+                    .parse(Uri.parse(stream.url), xml.byteInputStream())
+                val direct = ResolvingDataSource.Factory(web) { spec ->
+                    spec.buildUpon().setHttpRequestHeaders(requestHeaders(stream.headers, spec.httpRequestHeaders, AGENT)).build()
+                }
+                androidx.media3.exoplayer.dash.DashMediaSource.Factory(direct).createMediaSource(manifest)
+            }.getOrNull()
+        }
+        if (dash != null) exo.setMediaSource(dash, startMs.coerceAtLeast(0))
+        else if (stream.audio.isEmpty()) { if (startMs > 0) exo.setMediaItem(item, startMs) else exo.setMediaItem(item) }
         else androidx.media3.exoplayer.source.MergingMediaSource(true, true, sources.createMediaSource(item),
             *stream.audio.map { a -> sources.createMediaSource(MediaItem.Builder().setUri(a.url).build()) }.toTypedArray()).let { if (startMs > 0) exo.setMediaSource(it, startMs) else exo.setMediaSource(it) }
         exo.prepare(); exo.playWhenReady = true; going = true

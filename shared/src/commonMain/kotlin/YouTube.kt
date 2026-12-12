@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -44,25 +45,39 @@ fun playYouTube(store: Store, v: YouTubeVideo): Screen {
     return Screen.Play(t, listOf(Episode(v.title, null, null, t.url, null, null, null)), 0, p?.positionMs ?: 0)
 }
 
-/** What a YouTube title plays: NewPipe's streams, each size with its sound beside it; else YouTube's own small ones. */
-suspend fun youTubeStreams(platform: Platform, trailers: Trailers, data: String, quick: (suspend (String) -> Streams?)? = null): Streams = kotlinx.coroutines.coroutineScope {
+/** Bound each extraction independently so an unavailable client cannot block the next one. */
+internal suspend fun youtubeAttempt(platform: Platform, id: String, client: String, height: Int,
+    cookie: suspend () -> String?, quick: suspend (String) -> Streams?): Streams? {
+    val start = platform.now()
+    val result = try {
+        kotlinx.coroutines.withTimeoutOrNull(if (client == "InnerTubeX") 8000L else 16000L) {
+            when (client) {
+                "InnerTubeX" -> platform.youTubeVideo(id, height, cookie())?.let { (v, a) ->
+                    val audio = a?.takeIf { it.url != v.url }?.let { listOf(AudioFile(tr("Original"), it.url)) }.orEmpty()
+                    Streams(listOf(Stream("YouTube HD", v.url, height, "VIDEO", v.headers, false, audio = audio, from = "YouTube", dashXml = v.dashXml)), emptyList())
+                }
+                "visionOS" -> quick(id)
+                else -> platform.youTube(id)?.let { m ->
+                    val live = m.live?.let { Stream("YouTube " + tr("Live"), it, 1080, if (it.contains(".mpd")) "DASH" else "M3U8", emptyMap(), false, from = "YouTube") }
+                    Streams(listOfNotNull(live) + m.videos, m.subtitles.map { Subtitle(it.lang ?: "Subtitles", it.url) })
+                }
+            }
+        }
+    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        null
+    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+    println("CineXDR-YT $id $client extraction=${platform.now() - start}ms links=${result?.links?.size ?: 0}")
+    return result?.takeIf { it.links.isNotEmpty() }?.let { r -> r.copy(links = r.links.map { it.copy(youtubeClient = client) }) }
+}
+
+internal val youtubeClients = listOf("InnerTubeX", "visionOS", "NewPipe")
+
+suspend fun youTubeStreams(platform: Platform, trailers: Trailers, data: String, height: Int = 1080,
+    cookie: suspend () -> String? = { null }, quick: suspend (String) -> Streams? = { null }): Streams {
     val id = data.removePrefix("yt:")
-    // YouTube's VR app's answer first: one ask, nothing deciphered. NewPipe after it.
-    quick?.let { q -> runCatching { q(id) }.getOrNull()?.takeIf { it.links.isNotEmpty() }?.let { return@coroutineScope it } }
-    // NewPipe's every size and language first; BitChord's way (InnerTubeX) only where NewPipe found nothing, so nothing waits on it.
-    val m = runCatching { platform.youTube(id) }.getOrNull()
-    val ok = m != null && (m.videos.isNotEmpty() || m.live != null)
-    val got = if (ok) null else runCatching { platform.youTubeVideo(id, 1080, null) }.getOrNull()
-    val extra = got?.let { (v, a) ->
-        listOf(Stream("YouTube " + tr("HD (other way)"), v.url, 1080, "VIDEO", v.headers, false, audio = a?.let { listOf(AudioFile(tr("Original"), it.url)) }.orEmpty(), from = "YouTube"))
-    }.orEmpty()
-    if (m != null && ok) {
-        val links = m.live?.let { listOf(Stream("YouTube " + tr("Live"), it, 1080, if (it.contains(".mpd")) "DASH" else "M3U8", emptyMap(), false, from = "YouTube")) }.orEmpty() + m.videos + extra
-        val subs = m.subtitles.map { Subtitle(it.lang ?: "Subtitles", it.url) }
-        return@coroutineScope Streams(links, subs)
-    }
-    if (extra.isNotEmpty()) return@coroutineScope Streams(extra, emptyList())
-    trailers.streams(data)
+    for (client in youtubeClients) youtubeAttempt(platform, id, client, height, cookie, quick)?.let { return it }
+    return trailers.streams(data)
 }
 
 private val ytLax = Json { ignoreUnknownKeys = true }
@@ -79,11 +94,11 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
     /** Why the last ask brought nothing: its HTTP code, or what went wrong. */
     var lastError: String? = null; private set
     private suspend fun ask(endpoint: String, signed: Boolean, body: JsonObjectBuilder.() -> Unit): JsonElement? = try {
+        val mine = if (signed) auth() else null
         val b = buildJsonObject {
             body()
-            putJsonObject("context") { putJsonObject("client") { put("clientName", "WEB"); put("clientVersion", "2.20251208.01.00"); put("hl", platform.language.substringBefore('-').ifEmpty { "en" }); put("gl", "IN") } }
+            putJsonObject("context") { putJsonObject("client") { put("clientName", "WEB"); put("clientVersion", "2.20251208.01.00"); put("hl", platform.language.substringBefore('-').ifEmpty { "en" }); mine?.get("X-Goog-Visitor-Id")?.let { put("visitorData", it) } } }
         }.toString()
-        val mine = if (signed) auth() else null
         val headers = buildMap {
             put("Content-Type", "application/json"); put("Origin", "https://www.youtube.com"); put("Referer", "https://www.youtube.com/")
             put("X-YouTube-Client-Name", "1"); put("X-YouTube-Client-Version", "2.20251208.01.00")
@@ -152,7 +167,7 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
                     x.o("lockupViewModel")?.let { l ->
                         if (l.s("contentType") != "LOCKUP_CONTENT_TYPE_VIDEO") return
                         val id = l.s("contentId") ?: return
-                        val meta = l.o("metadata").o("lockupMetadataViewModel")
+                        val meta = l.o("metadata").o("lockupMetadataViewModel") ?: l.o("metadata").o("lockupMetadataViewModelV2")
                         val title = meta.o("title").s("content") ?: return
                         val rows = ((meta.o("metadata").o("contentMetadataViewModel")?.get("metadataRows")) as? JsonArray).orEmpty().map { row ->
                             ((row as? JsonObject)?.get("metadataParts") as? JsonArray).orEmpty().mapNotNull { it.o("text").s("content") }

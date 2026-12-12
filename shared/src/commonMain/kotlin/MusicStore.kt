@@ -54,18 +54,27 @@ class MusicStore(private val store: Store) {
 
     private val shelfJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
     private val freshened = HashSet<String>()
+    private var musicSession = -1
     suspend fun home(again: Boolean = false) {
         val id = shown
+        val youtube = id == sources.youtube.id
+        val revision = sources.youtube.sessionRevision
+        if (youtube && revision != musicSession) {
+            rows.remove(id)
+            freshened.remove(id)
+            musicSession = revision
+        }
         if (id == LIBRARY || !again && rows[id] != null && id in freshened) return
         errors.remove(id)
         // What was there last time shows at once; the new home takes its place when it comes.
         val file = "music-home-" + id.filter { it.isLetterOrDigit() } + ".json"
-        if (rows[id] == null) runCatching { store.platform.read(file)?.let { rows[id] = shelfJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(MusicShelf.serializer()), it) } }
+        if (!youtube && rows[id] == null) runCatching { store.platform.read(file)?.let { rows[id] = shelfJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(MusicShelf.serializer()), it) } }
         try {
             val fresh = source(id).home()
+            if (youtube && revision != sources.youtube.sessionRevision) return
             rows[id] = fresh; freshened += id
-            runCatching { store.platform.write(file, shelfJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(MusicShelf.serializer()), fresh)) }
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { if (rows[id] == null) errors[id] = e.message ?: tr("The source failed") }
+            if (!youtube) runCatching { store.platform.write(file, shelfJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(MusicShelf.serializer()), fresh)) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { if (youtube || rows[id] == null) errors[id] = e.message ?: tr("The source failed") }
     }
     /** More of YouTube Music's home, at the end of what shows. */
     var loadingMore by mutableStateOf(false); private set

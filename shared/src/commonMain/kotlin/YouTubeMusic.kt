@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
@@ -59,16 +60,33 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
     private var cookieRead = false
     private suspend fun cookie(): String? { if (!cookieRead) { cookie = platform.secret("ytm-cookie"); cookieRead = true }; return cookie }
     var account by androidx.compose.runtime.mutableStateOf<Pair<String, String?>?>(null); private set
+    var sessionRevision by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
     val signedIn get() = cookie != null
     /** Google's own sign-in page (on Android); what it leaves is kept, and Music is the person's own after it. */
     suspend fun signIn(): Boolean {
         val c = platform.googleSignIn() ?: return false
         if (sapisid(c) == null) return false
-        platform.keepSecret("ytm-cookie", c); cookie = c; cookieRead = true; visitor = null; homeToken = null
+        changeSession(c)
         runCatching { loadAccount() }
-        return true
+        return signedIn
     }
-    suspend fun signOut() { platform.keepSecret("ytm-cookie", null); cookie = null; account = null; visitor = null; homeToken = null }
+
+    suspend fun signOut() = changeSession(null)
+
+    private suspend fun changeSession(value: String?) {
+        sessionLock.withLock {
+            platform.keepSecret("ytm-cookie", value)
+            sessions.clear()
+            cookie = value
+            cookieRead = true
+            account = null
+            visitor = null
+            homeToken = null
+            sessionRevision++
+        }
+    }
+
     suspend fun loadAccount() {
         if (cookie() == null) return
         val o = post("account/account_menu") {}
@@ -82,26 +100,59 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
     suspend fun cookieNow(): String? = cookie()
     /** What YouTube's own site is asked with for the same Google account (its feed of recommendations); null when not signed in. */
     suspend fun youTubeAuth(): Map<String, String>? {
+        return signedHeaders("https://www.youtube.com")
+    }
+
+    private val sessionLock = kotlinx.coroutines.sync.Mutex()
+    private val sessions = mutableMapOf<String, Pair<Long, YouTubeSession>>()
+    private suspend fun signedHeaders(origin: String): Map<String, String>? {
         val c = cookie() ?: return null
-        val a = authHeader(c, "https://www.youtube.com") ?: return null
-        return mapOf("Cookie" to c, "Authorization" to a, "X-Goog-AuthUser" to "0", "X-Origin" to "https://www.youtube.com", "X-Youtube-Bootstrap-Logged-In" to "true")
+        val session = sessionLock.withLock {
+            sessions[origin]?.takeIf { platform.now() - it.first < 900_000 }?.second ?: run {
+                val html = try {
+                    kotlinx.coroutines.withTimeoutOrNull(5000L) {
+                        platform.send("$origin/", mapOf("Cookie" to c, "User-Agent" to "Mozilla/5.0 Chrome/141.0.0.0 Safari/537.36"), null)
+                            .takeIf { it.ok }?.text
+                    }
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                val parsed = withContext(Dispatchers.Default) { YouTubeSession.parse(html.orEmpty()) }
+                val timestamp1 = "__Secure-1PSIDTS=" in c
+                val timestamp3 = "__Secure-3PSIDTS=" in c
+                println("CineXDR-YT $origin visitor=${parsed.visitor != null} user=${parsed.user != null} 1PSIDTS=$timestamp1 3PSIDTS=$timestamp3")
+                if (cookie == c && html != null) sessions[origin] = platform.now() to parsed
+                parsed
+            }
+        }
+        if (cookie != c) return null
+        val auth = authHeader(c, origin, session.user) ?: return null
+        return buildMap {
+            put("Cookie", c)
+            put("Authorization", auth)
+            put("X-Goog-AuthUser", session.index)
+            put("X-Origin", origin)
+            put("X-Youtube-Bootstrap-Logged-In", "true")
+            session.visitor?.let { put("X-Goog-Visitor-Id", it) }
+            session.page?.let { put("X-Goog-PageId", it) }
+        }
     }
     /** As Google's own pages sign each ask now: a hash for each of its three sign-in cookies that is there (yt-dlp does the same). */
-    private fun authHeader(c: String, origin: String = "https://music.youtube.com"): String? {
+    private fun authHeader(c: String, origin: String, user: String?): String? {
         val jar = c.split(';').map { it.trim() }.associate { it.substringBefore('=') to it.substringAfter('=') }
         val t = platform.now() / 1000
         val parts = listOf("SAPISIDHASH" to (jar["SAPISID"] ?: jar["__Secure-3PAPISID"]), "SAPISID1PHASH" to jar["__Secure-1PAPISID"], "SAPISID3PHASH" to jar["__Secure-3PAPISID"])
-            .mapNotNull { (name, v) -> v?.ifEmpty { null }?.let { "$name ${t}_" + sha1Hex("$t $it $origin") } }
+            .mapNotNull { (name, v) -> v?.ifEmpty { null }?.let { "$name " + youtubeSignature(t, it, origin, user) } }
         return parts.joinToString(" ").ifEmpty { null }
     }
 
     private suspend fun post(endpoint: String, extra: JsonObjectBuilder.() -> Unit): JsonObject {
+        val signed = signedHeaders("https://music.youtube.com")
+        val feedVisitor = signed?.get("X-Goog-Visitor-Id") ?: visitor
         val body = buildJsonObject {
             putJsonObject("context") {
                 putJsonObject("client") {
                     put("clientName", "WEB_REMIX"); put("clientVersion", "1.20250101.01.00")
                     put("hl", lang()); country()?.let { put("gl", it) }
-                    visitor?.let { put("visitorData", it) }
+                    feedVisitor?.let { put("visitorData", it) }
                 }
                 putJsonObject("user") { put("lockedSafetyMode", false) }
             }
@@ -111,11 +162,11 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
             put("Content-Type", "application/json"); put("Origin", "https://music.youtube.com"); put("Referer", "https://music.youtube.com/")
             put("X-YouTube-Client-Name", "67"); put("X-YouTube-Client-Version", "1.20250101.01.00")
             put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
-            visitor?.let { put("X-Goog-Visitor-Id", it) }
-            cookie()?.let { c -> put("Cookie", c); authHeader(c)?.let { put("Authorization", it) }; put("X-Goog-AuthUser", "0"); put("X-Origin", "https://music.youtube.com"); put("X-Youtube-Bootstrap-Logged-In", "true") }
+            feedVisitor?.let { put("X-Goog-Visitor-Id", it) }
+            signed?.let { putAll(it) }
         }
         val a = withTimeout(20_000) { platform.send("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false", headers, body) }
-        if (a.code == 401 && cookie != null) { signOut(); throw MusicError(tr("Your Google sign-in ended. Sign in again")) }
+        if (a.code == 401 && signed != null && signed["Cookie"] == cookie) { signOut(); throw MusicError(tr("Your Google sign-in ended. Sign in again")) }
         if (!a.ok) throw MusicError(tr("YouTube Music answered {1}", a.code))
         val o = withContext(Dispatchers.Default) { ytLax.parseToJsonElement(a.text).jsonObject }
         if (visitor == null) visitor = o.o("responseContext").s("visitorData")
@@ -236,6 +287,9 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
         val moods = async { runCatching { moods() }.getOrNull() }
         if (cookie() != null && account == null) launch { runCatching { loadAccount() } }
         val o = post("browse") { put("browseId", "FEmusic_home") }
+        val loggedOut = o.o("responseContext").o("mainAppWebResponseContext").s("loggedOut")?.toBooleanStrictOrNull()
+        println("CineXDR-YT music home signed=$signedIn loggedOut=$loggedOut")
+        if (signedIn && loggedOut == true) throw MusicError(tr("Your Google sign-in ended. Sign in again"))
         val sections = tabSections(o)
         homeToken = o.o("contents").o("singleColumnBrowseResultsRenderer").a("tabs")?.firstOrNull().o("tabRenderer").o("content").o("sectionListRenderer")
             .a("continuations")?.firstOrNull().o("nextContinuationData").s("continuation")
@@ -539,7 +593,7 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
 }
 
 /** A file of a YouTube video, and how it is asked for. */
-data class YouTubeFile(val url: String, val headers: Map<String, String> = emptyMap(), val mime: String? = null, val lang: String? = null)
+data class YouTubeFile(val url: String, val headers: Map<String, String> = emptyMap(), val mime: String? = null, val lang: String? = null, val dashXml: String? = null)
 /** What NewPipe's extractor finds for a YouTube video: its sound, each size of its picture, a live stream's address. */
 data class YouTubeMedia(
     val title: String?, val channel: String?, val art: String?, val ms: Long,
