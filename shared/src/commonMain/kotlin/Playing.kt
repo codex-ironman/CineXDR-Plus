@@ -135,7 +135,7 @@ data class Prefs(
     /** A party's messages cross the video: 0, 1, 2 for small to large, and slow to fast. */
     val bullets: Boolean = true, val bulletSize: Int = 1, val bulletSpeed: Int = 1,
     /** The system's line of time and battery is out of the way. */
-    val noBar: Boolean = true,
+    val hideStatusBar: Boolean = false,
     /** Computers: the window fills the screen. */
     val fullScreen: Boolean = false,
     /** For files that aren't in UTF-8; null is found out. */

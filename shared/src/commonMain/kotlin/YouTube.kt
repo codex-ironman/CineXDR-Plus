@@ -219,7 +219,6 @@ fun YouTubeScreen(nav: Nav) {
         // The feed came empty (the sign-in ended, say): what anyone is shown instead.
         if (f.videos.isEmpty() && asked.startsWith("@")) f = yt.search(youTubeTopics.first().second)
         videos = f.videos; shorts = f.shorts; next = f.next; endpoint = f.endpoint
-        f.videos.take(3).forEach { google.warmVideo(it.id) }
     }
     val grid = rememberLazyGridState()
     LaunchedEffect(grid, asked) {
@@ -272,8 +271,8 @@ fun YouTubeScreen(nav: Nav) {
 /** As a finger comes down on a video its streams are asked for, so its page plays at once. */
 @Composable
 internal fun Modifier.warmsYouTube(id: String): Modifier {
-    val yt = LocalStore.current.music.sources.youtube
-    return pointerInput(id) { awaitEachGesture { awaitFirstDown(false, androidx.compose.ui.input.pointer.PointerEventPass.Initial); yt.warmVideo(id) } }
+    val p = LocalStore.current.platform
+    return pointerInput(id) { awaitEachGesture { awaitFirstDown(false, androidx.compose.ui.input.pointer.PointerEventPass.Initial); p.youTubeWarm(id) } }
 }
 
 @Composable

@@ -50,7 +50,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     }
     LaunchedEffect(v.id) { about = runCatching { yt.watch(v.id) }.getOrNull() }
     // What plays next is asked for while this one plays: it opens at once.
-    LaunchedEffect(about, player.playing) { if (player.playing) about?.related?.take(2)?.forEach { google.warmVideo(it.id) } }
+    LaunchedEffect(about, player.playing) { if (player.playing) about?.related?.take(1)?.forEach { store.platform.youTubeWarm(it.id) } }
     LaunchedEffect(v.id) {
         val got = runCatching { store.streams(t, t.url) }.getOrNull()
         if (got == null || got.links.isEmpty()) { error = tr("This video can't be played now"); return@LaunchedEffect }

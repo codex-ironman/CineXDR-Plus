@@ -269,7 +269,7 @@ fun App(store: Store) {
     // The player is dark: its words lie on the video.
     val dark = androidx.compose.foundation.isSystemInDarkTheme(); val night = nav.stack.lastOrNull() is Screen.Play
     val look = nav.peek?.let { (r, a) -> store.prefs.copy(room = r, accent = a) } ?: store.prefs
-    remember(look.room, look.accent, dark, night, store.prefs.noBar) { Ink.use(look, dark, night); store.platform.bars(Ink.light, store.prefs.noBar) }
+    remember(look.room, look.accent, dark, night, store.prefs.hideStatusBar) { Ink.use(look, dark, night); store.platform.bars(Ink.light, store.prefs.hideStatusBar) }
     CompositionLocalProvider(LocalStore provides store, LocalType provides rememberType(store.platform.hasWindow), LocalLifter provides nav.lifter) {
         // One opaque layer per screen: each paints its own ground, and nothing is painted beneath it.
         BoxWithConstraints((if (store.ready) Modifier.fillMaxSize() else Modifier.fillMaxSize().ground()).onPreviewKeyEvent { k ->
