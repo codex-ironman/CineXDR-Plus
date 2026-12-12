@@ -11,6 +11,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -261,50 +264,113 @@ fun YouTubeScreen(nav: Nav) {
             if (end && token != null && !loading && videos != null) { loading = true; val f = yt.more(token, endpoint); videos = (videos.orEmpty() + f.videos).distinctBy { it.id }; next = f.next; loading = false }
         }
     }
-    fun go() { val q = query.text.toString().trim(); if (q.isNotEmpty()) { topic = ""; asked = q } }
+    val focus = LocalFocusManager.current
+    val requester = remember { FocusRequester() }
+    var focusSearch by remember { mutableStateOf(false) }
+    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 64.dp.roundToPx() }
+    val scrolled by remember(grid, threshold) { derivedStateOf {
+        grid.firstVisibleItemIndex > 0 || grid.firstVisibleItemScrollOffset >= threshold
+    } }
     val edge = if (wide) 24.dp else 0.dp
-    LazyVerticalGrid(GridCells.Adaptive(if (wide) 340.dp else 600.dp), Modifier.fillMaxSize().ground(), grid,
-        contentPadding = PaddingValues(start = edge, end = edge, bottom = 140.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(if (wide) 28.dp else 22.dp)) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.clearOfTop().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.size(width = 34.dp, height = 24.dp).background(Color(0xFFFF0033), RoundedCornerShape(7.dp)), Alignment.Center) { Icon(Icons.play, 14.dp, Color.White) }
-                    Txt("YouTube", type.hero.copy(fontSize = 24.sp, letterSpacing = (-1).sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), Modifier.weight(1f))
-                    if (!mine) Box(Modifier.pressable(16.dp) { scope.launch { if (!google.signIn()) store.notice = tr("Not signed in") } }.background(Ink.raised, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Txt(tr("Sign in"), type.label.copy(fontSize = 13.sp))
+    fun go(value: String) {
+        val q = value.trim()
+        if (q.isEmpty()) return
+        query.edit { replace(0, length, q) }
+        focus.clearFocus()
+        searching = false
+        topic = ""
+        asked = q
+        scope.launch { grid.scrollToItem(0) }
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(GridCells.Adaptive(if (wide) 340.dp else 600.dp), Modifier.fillMaxSize().ground(), grid,
+            contentPadding = PaddingValues(start = edge, end = edge, bottom = 140.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(if (wide) 28.dp else 22.dp)) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.clearOfTop().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(width = 34.dp, height = 24.dp).background(Color(0xFFFF0033), RoundedCornerShape(7.dp)), Alignment.Center) { Icon(Icons.play, 14.dp, Color.White) }
+                        Txt("YouTube", type.hero.copy(fontSize = 24.sp, letterSpacing = (-1).sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), Modifier.weight(1f))
+                        if (!mine) Box(Modifier.pressable(16.dp) { scope.launch { if (!google.signIn()) store.notice = tr("Not signed in") } }.background(Ink.raised, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                            Txt(tr("Sign in"), type.label.copy(fontSize = 13.sp))
+                        }
+                        google.account?.second?.takeIf { mine }?.let { pic -> Poster(Title("", pic, YOUTUBE, pic), 30.dp, 30.dp, Modifier, pic, 15.dp) }
+                        Box(Modifier.size(42.dp).pressable(21.dp) { searching = !searching; focusSearch = searching }, Alignment.Center) { Icon(if (searching) Icons.close else Icons.search, 22.dp, Ink.ivory) }
                     }
-                    google.account?.second?.takeIf { mine }?.let { pic -> Poster(Title("", pic, YOUTUBE, pic), 30.dp, 30.dp, Modifier, pic, 15.dp) }
-                    Box(Modifier.size(42.dp).pressable(21.dp) { searching = !searching }, Alignment.Center) { Icon(if (searching) Icons.close else Icons.search, 22.dp, Ink.ivory) }
-                }
-                if (searching) Field(query, tr("Search YouTube"), Modifier.padding(horizontal = 16.dp).fillMaxWidth(), ImeAction.Search) { go() }
-                androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(topics.size) { i ->
-                        val (name, q) = topics[i]; val on = topic == name
-                        Box(Modifier.pressable(8.dp) { topic = name; asked = q }.background(if (on) Ink.ivory else Ink.raised, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 7.dp)) {
-                            Txt(tr(name), type.label.copy(fontSize = 14.sp, color = if (on) Ink.base else Ink.ivory))
+                    if (searching) {
+                        Field(query, tr("Search YouTube"), Modifier.padding(horizontal = 16.dp).fillMaxWidth().focusRequester(requester),
+                            ImeAction.Search, icon = Icons.search, onClear = { query.edit { replace(0, length, "") } }) { go(query.text.toString()) }
+                        LaunchedEffect(focusSearch) {
+                            if (focusSearch) { requester.requestFocus(); focusSearch = false }
+                        }
+                        val term = query.text.toString().trim()
+                        var suggestions by remember(term) { mutableStateOf(emptyList<String>()) }
+                        LaunchedEffect(term) {
+                            if (term.isBlank()) return@LaunchedEffect
+                            kotlinx.coroutines.delay(240)
+                            suggestions = try {
+                                val url = youtubeSuggestionUrl(term, store.platform.language)
+                                kotlinx.coroutines.withTimeoutOrNull(4000L) {
+                                    youtubeSuggestions(store.platform.fetch(url), term)
+                                }.orEmpty()
+                            } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                        }
+                        if (suggestions.isNotEmpty()) Column(Modifier.padding(horizontal = 16.dp)
+                            .background(Ink.raised, RoundedCornerShape(18.dp))) {
+                            for (suggestion in suggestions) Row(Modifier.fillMaxWidth().pressable(12.dp) { go(suggestion) }
+                                .padding(horizontal = 16.dp).heightIn(min = 46.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(Icons.search, 16.dp, Ink.mute)
+                                Txt(suggestion, type.label, Modifier.weight(1f), 1)
+                            }
+                        }
+                    }
+                    androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(topics.size) { i ->
+                            val (name, q) = topics[i]; val on = topic == name
+                            Box(Modifier.pressable(8.dp) { focus.clearFocus(); searching = false; topic = name; asked = q }.background(if (on) Ink.ivory else Ink.raised, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 7.dp)) {
+                                Txt(tr(name), type.label.copy(fontSize = 14.sp, color = if (on) Ink.base else Ink.ivory))
+                            }
                         }
                     }
                 }
             }
-        }
-        val list = videos
-        feedNote?.let { n -> item(key = "note", span = { GridItemSpan(maxLineSpan) }) {
-            Row(Modifier.padding(horizontal = 12.dp).background(Ink.raised, RoundedCornerShape(12.dp)).padding(12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                Txt(n, type.small, Modifier.weight(1f), 3)
-                if (n.contains("sign", true)) Box(Modifier.pressable(14.dp) { scope.launch { google.signOut(); if (google.signIn()) again++ } }.background(Ink.pandan, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) { Txt(tr("Sign in again"), type.small.copy(color = Ink.on)) }
+            val list = videos
+            feedNote?.let { n -> item(key = "note", span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.padding(horizontal = 12.dp).background(Ink.raised, RoundedCornerShape(12.dp)).padding(12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    Txt(n, type.small, Modifier.weight(1f), 3)
+                    if (n.contains("sign", true)) Box(Modifier.pressable(14.dp) { scope.launch { google.signOut(); if (google.signIn()) again++ } }.background(Ink.pandan, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) { Txt(tr("Sign in again"), type.small.copy(color = Ink.on)) }
+                }
+            } }
+            if (list == null) items(6) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.fillMaxWidth().aspectRatio(16 / 9f).background(Ink.raised, RoundedCornerShape(if (wide) 14.dp else 0.dp)))
+                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Box(Modifier.size(36.dp).background(Ink.raised, CircleShape)); Box(Modifier.weight(1f).height(36.dp).background(Ink.raised, RoundedCornerShape(6.dp))) }
+            } }
+            else if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Txt(tr("Nothing came. Check the internet, or search for something else."), type.body, Modifier.padding(30.dp), 3) }
+            else list.forEachIndexed { i, v ->
+                item(key = v.id) { VideoCard(v, wide) { nav.push(Screen.YouTubeWatch(v)) } }
+                // Shorts after the second video, as YouTube puts them.
+                if (i == 1 && shorts.isNotEmpty()) item(key = "shorts", span = { GridItemSpan(maxLineSpan) }) { ShortsRow(shorts) { nav.push(Screen.YouTubeWatch(it)) } }
             }
-        } }
-        if (list == null) items(6) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16 / 9f).background(Ink.raised, RoundedCornerShape(if (wide) 14.dp else 0.dp)))
-            Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Box(Modifier.size(36.dp).background(Ink.raised, CircleShape)); Box(Modifier.weight(1f).height(36.dp).background(Ink.raised, RoundedCornerShape(6.dp))) }
-        } }
-        else if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Txt(tr("Nothing came. Check the internet, or search for something else."), type.body, Modifier.padding(30.dp), 3) }
-        else list.forEachIndexed { i, v ->
-            item(key = v.id) { VideoCard(v, wide) { nav.push(Screen.YouTubeWatch(v)) } }
-            // Shorts after the second video, as YouTube puts them.
-            if (i == 1 && shorts.isNotEmpty()) item(key = "shorts", span = { GridItemSpan(maxLineSpan) }) { ShortsRow(shorts) { nav.push(Screen.YouTubeWatch(it)) } }
+            if (loading) item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { Busy() } }
         }
-        if (loading) item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { Busy() } }
+        if (scrolled) FeedCapsule(
+            home = {
+                focus.clearFocus()
+                focusSearch = false
+                searching = false
+                query.edit { replace(0, length, "") }
+                topic = topics.first().first
+                asked = topics.first().second
+                scope.launch { grid.scrollToItem(0) }
+            },
+            search = {
+                scope.launch {
+                    grid.scrollToItem(0)
+                    searching = true
+                    focusSearch = true
+                }
+            }
+        )
     }
 }
 

@@ -26,6 +26,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -344,51 +347,78 @@ fun MusicScreen(nav: Nav) {
         snapshotFlow { list.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 3 } }.collect { if (it && m.found == null) m.more() }
     }
     LaunchedEffect(Unit) { runCatching { m.sources.youtube.loadAccount() } }
-    LazyColumn(Modifier.fillMaxSize().ground().scrollBar(list), list, contentPadding = PaddingValues(bottom = 190.dp)) {
-        item {
-            val yt = m.sources.youtube
-            Row(Modifier.fillMaxWidth().clearOfTop().padding(start = edge, end = edge, top = 22.dp, bottom = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Txt(tr("Music"), type.hero.copy(fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Black), Modifier.weight(1f))
-                if (m.player.now != null) Tap(MusicIcons.note, on = true) { m.player.open = true }
-                val who = yt.account
-                if (yt.signedIn) Box(Modifier.size(38.dp).pressable(19.dp) {
-                    nav.sheet = Sheet(who?.first ?: tr("Google account"), null, listOf(tr("Stay signed in") to {}, tr("Sign out") to { scope.launch { yt.signOut(); m.home(again = true) }; Unit }))
-                }, Alignment.Center) { if (who?.second != null) Art(who.first, who.second, 38.dp, round = true) else Icon(MusicIcons.person, 22.dp, Ink.ivory) }
-                else Box(Modifier.background(Ink.raised, RoundedCornerShape(18.dp)).pressable(18.dp) { scope.launch { if (yt.signIn()) m.home(again = true) } }.padding(horizontal = 14.dp, vertical = 8.dp)) { Txt(tr("Sign in"), type.label.copy(fontSize = 14.sp)) }
-            }
-        }
-        item {
-            Field(m.query, tr("Songs, artists, albums, radio"), Modifier.padding(horizontal = edge).fillMaxWidth(), icon = Icons.search, onClear = { m.query.edit { replace(0, length, "") }; m.clearSearch() }) { scope.launch { m.search() } }
-        }
-        val searched = m.found
-        if (m.searching) item { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Busy() } }
-        else if (searched != null) found(searched, edge, nav, store)
-        else {
+    val focus = LocalFocusManager.current
+    val requester = remember { FocusRequester() }
+    var focusSearch by remember { mutableStateOf(false) }
+    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 64.dp.roundToPx() }
+    val scrolled by remember(list, threshold) { derivedStateOf {
+        list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset >= threshold
+    } }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().ground().scrollBar(list), list, contentPadding = PaddingValues(bottom = 190.dp)) {
             item {
-                // The sources as words, the one shown in full ink and underlined in the accent.
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = edge).padding(top = 18.dp, bottom = 18.dp), Arrangement.spacedBy(22.dp)) {
-                    SourceTab(tr("Your music"), m.shown == MusicStore.LIBRARY) { m.shown = MusicStore.LIBRARY }
-                    for (s in sources) SourceTab(s.name, m.shown == s.id) { m.shown = s.id }
+                val yt = m.sources.youtube
+                Row(Modifier.fillMaxWidth().clearOfTop().padding(start = edge, end = edge, top = 22.dp, bottom = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Txt(tr("Music"), type.hero.copy(fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Black), Modifier.weight(1f))
+                    if (m.player.now != null) Tap(MusicIcons.note, on = true) { m.player.open = true }
+                    val who = yt.account
+                    if (yt.signedIn) Box(Modifier.size(38.dp).pressable(19.dp) {
+                        nav.sheet = Sheet(who?.first ?: tr("Google account"), null, listOf(tr("Stay signed in") to {}, tr("Sign out") to { scope.launch { yt.signOut(); m.home(again = true) }; Unit }))
+                    }, Alignment.Center) { if (who?.second != null) Art(who.first, who.second, 38.dp, round = true) else Icon(MusicIcons.person, 22.dp, Ink.ivory) }
+                    else Box(Modifier.background(Ink.raised, RoundedCornerShape(18.dp)).pressable(18.dp) { scope.launch { if (yt.signIn()) m.home(again = true) } }.padding(horizontal = 14.dp, vertical = 8.dp)) { Txt(tr("Sign in"), type.label.copy(fontSize = 14.sp)) }
                 }
             }
-            val recent = m.saved.recent
-            if (m.shown == MusicStore.LIBRARY) yours(edge, nav, store)
+            item {
+                Field(m.query, tr("Songs, artists, albums, radio"), Modifier.padding(horizontal = edge).fillMaxWidth().focusRequester(requester), icon = Icons.search, onClear = { m.query.edit { replace(0, length, "") }; m.clearSearch() }) { scope.launch { m.search() } }
+                LaunchedEffect(focusSearch) {
+                    if (focusSearch) { requester.requestFocus(); focusSearch = false }
+                }
+            }
+            val searched = m.found
+            if (m.searching) item { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Busy() } }
+            else if (searched != null) found(searched, edge, nav, store)
             else {
-                if (recent.isNotEmpty()) item(key = "recent") { QuickPicks(recent, edge) }
-                val rows = m.rows[m.shown]; val error = m.errors[m.shown]
-                if (rows == null && error == null) item { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Busy() } }
-                if (error != null) item {
-                    Column(Modifier.padding(horizontal = edge, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Txt(error, type.body, maxLines = 4); Button(tr("Try again")) { scope.launch { m.home(again = true) } }
+                item {
+                    // The sources as words, the one shown in full ink and underlined in the accent.
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = edge).padding(top = 18.dp, bottom = 18.dp), Arrangement.spacedBy(22.dp)) {
+                        SourceTab(tr("Your music"), m.shown == MusicStore.LIBRARY) { m.shown = MusicStore.LIBRARY }
+                        for (s in sources) SourceTab(s.name, m.shown == s.id) { m.shown = s.id }
                     }
                 }
-                if (m.shown == m.sources.youtube.id && !m.sources.youtube.signedIn) item(key = "signin") { SignInBanner(edge) { scope.launch { if (m.sources.youtube.signIn()) m.home(again = true) } } }
-                // The first row of cards (YouTube Music's mixes for you) as big Top picks.
-                val top = rows?.indexOfFirst { it.items.isNotEmpty() && it.items.none { i -> i.kind == MusicKind.Genre } } ?: -1
-                rows?.forEachIndexed { i, r -> item(key = m.shown + i + r.name) { MusicRow(r, edge, nav, big = i == top && m.shown == m.sources.youtube.id) } }
-                if (m.loadingMore) item { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { Busy() } }
+                val recent = m.saved.recent
+                if (m.shown == MusicStore.LIBRARY) yours(edge, nav, store)
+                else {
+                    if (recent.isNotEmpty()) item(key = "recent") { QuickPicks(recent, edge) }
+                    val rows = m.rows[m.shown]; val error = m.errors[m.shown]
+                    if (rows == null && error == null) item { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Busy() } }
+                    if (error != null) item {
+                        Column(Modifier.padding(horizontal = edge, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Txt(error, type.body, maxLines = 4); Button(tr("Try again")) { scope.launch { m.home(again = true) } }
+                        }
+                    }
+                    if (m.shown == m.sources.youtube.id && !m.sources.youtube.signedIn) item(key = "signin") { SignInBanner(edge) { scope.launch { if (m.sources.youtube.signIn()) m.home(again = true) } } }
+                    // The first row of cards (YouTube Music's mixes for you) as big Top picks.
+                    val top = rows?.indexOfFirst { it.items.isNotEmpty() && it.items.none { i -> i.kind == MusicKind.Genre } } ?: -1
+                    rows?.forEachIndexed { i, r -> item(key = m.shown + i + r.name) { MusicRow(r, edge, nav, big = i == top && m.shown == m.sources.youtube.id) } }
+                    if (m.loadingMore) item { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { Busy() } }
+                }
             }
         }
+        if (scrolled) FeedCapsule(
+            home = {
+                focus.clearFocus()
+                focusSearch = false
+                m.query.edit { replace(0, length, "") }
+                m.clearSearch()
+                scope.launch { list.scrollToItem(0) }
+            },
+            search = {
+                scope.launch {
+                    list.scrollToItem(0)
+                    focusSearch = true
+                }
+            }
+        )
     }
 }
 
