@@ -146,6 +146,8 @@ class MusicPlayer(
     private var ticker: Job? = null
     private var following: Int? = null
     private var fails = 0
+    /** The song (and its place) being asked again after the player couldn't play it. */
+    private var retrying: String? = null
     private val audio: AudioOut? by lazy { out()?.also { it.events = events } }
 
     private val events = object : AudioEvents {
@@ -260,6 +262,21 @@ class MusicPlayer(
 
     private fun onFailed(why: String?) {
         val s = queue.now
+        // The player couldn't play what YouTube gave: asked again another way, from where it stopped, before giving up on it.
+        val yt = s?.let { source(it.source) } as? YouTubeMusic
+        if (why == null && s != null && yt != null && retrying != s.id + ":" + queue.at) {
+            retrying = s.id + ":" + queue.at
+            val at = positionMs; val a = audio ?: return
+            buffering = true
+            job?.cancel()
+            job = scope.launch {
+                val st = yt.fallback(s)
+                if (st == null || queue.now != s) { if (queue.now == s) { retrying = null; onFailed(tr("This song can't be played now")) }; return@launch }
+                a.open(st, at, s.live, about(s, at, true)); retrying = null; ready()
+            }
+            return
+        }
+        retrying = null
         failed = why ?: tr("This song can't be played")
         buffering = false
         notice(tr("{1} can't be played: {2}", s?.title.orEmpty(), failed!!))

@@ -55,9 +55,17 @@ fun clock(ms: Long): String {
     return if (h > 0) "$h:${two(s / 60 % 60)}:${two(s % 60)}" else "${s / 60}:${two(s % 60)}"
 }
 
+/** A YouTube video is playing: its streams are its sizes, so the player calls them Quality. */
+private val LocalYouTubePlaying = compositionLocalOf { false }
+
 /** On a remote: left and right seek, OK pauses (or takes the skip that is offered), down goes to the buttons. */
 @Composable
 fun PlayerScreen(s: Screen.Play, nav: Nav) {
+    CompositionLocalProvider(LocalYouTubePlaying provides (s.title.source == YOUTUBE)) { PlayerScreenOwn(s, nav) }
+}
+
+@Composable
+private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
     val store = LocalStore.current; val type = LocalType.current
     val local = store.platform.rememberPlayer(store.prefs.buffer, store.prefs.software)
     // This device's player, or a TV's while the video is cast there.
@@ -294,6 +302,7 @@ fun PlayerScreen(s: Screen.Play, nav: Nav) {
             val got = given?.first ?: store.streams(s.title, episode.data)
             if (given == null && got.links.isNotEmpty()) store.used(s.title.source, null)
             val list = rank(kept(got.links, asked, prefs.hide), most).let { l -> if (given == null) l else listOf(given.second) + l.filter { it.url != given.second.url } }
+                .let { l -> if (s.title.source == YOUTUBE && given == null) youTubeOrder(l, prefs.ytQuality) else l }
             if (list.isEmpty()) { streams = got; if (lookElsewhere()) streams?.let { start(it, Attempt(0, prefs.software), if (episode.data == s.opening) s.startMs else 0) } else error = store.onlyTorrents(episode.data) ?: tr("No streams found, here or in your other sources.") }
             else {
                 // Where its own server says it was left, in another of its apps, unless it was watched here.
@@ -783,7 +792,8 @@ fun PlayerScreen(s: Screen.Play, nav: Nav) {
                     onFile = { if (!store.platform.pickSubtitle { f -> add(f, "file") }) store.notice = tr("This device has nothing to choose a file with") },
                     onAudio = { t -> chosenAudio = true; player.selectAudio(t.id); store.setPrefs { it.copy(audio = t.label) } },
                     onDelay = { delayMs = it.coerceIn(-30_000, 30_000); player.delaySubtitles(delayMs) },
-                    onStream = { i -> val at = player.positionMs; error = null; panel = null; tried.clear(); gathering?.cancel(); streams?.let { start(it, Attempt(i, false), at, true) } },
+                    onStream = { i -> if (s.title.source == YOUTUBE) streams?.links?.getOrNull(i)?.quality?.takeIf { it in 100..4400 }?.let { q -> store.setPrefs { it.copy(ytQuality = q) } }
+                        val at = player.positionMs; error = null; panel = null; tried.clear(); gathering?.cancel(); streams?.let { start(it, Attempt(i, false), at, true) } },
                     onSoftware = { val at = player.positionMs; error = null; panel = null; tried.clear(); streams?.let { start(it, Attempt(pick, !attempt.software), at, true) } },
                     onEpisode = { if (mine()) go(it) },
                     onElsewhere = { streams?.links?.getOrNull(pick)?.let { l -> player.pause(); if (!store.platform.playElsewhere(l, streams?.subtitles.orEmpty(), s.title.name, player.positionMs, null) { at, of -> if (at > 0 && of > 0) player.seekTo(at) }) store.notice = tr("There is no other player here") } },
@@ -868,7 +878,7 @@ private fun Opening(s: Screen.Play, e: Episode, streams: Streams?, reach: Mutabl
     val dark = remember { androidx.compose.ui.graphics.Shadow(Color(0xCC000000), Offset(0f, 1f), 8f) }
     Box(Modifier.fillMaxSize().ground().ambient(light)) {
         // Only the picture, as the person chose (Settings → Player): the dots low down say it is still coming.
-        if (!store.prefs.openingStreams) { Busy(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 32.dp), width = 36.dp, blob = 36.dp); return@Box }
+        if (!store.prefs.openingStreams || s.title.source == YOUTUBE) { Busy(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 32.dp), width = 36.dp, blob = 36.dp); return@Box }
         // The words end at the middle and the streams start there: nothing moves as they come.
         Column(Modifier.align(Alignment.Center).fillMaxHeight().widthIn(max = 620.dp).fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.weight(1f), Arrangement.Bottom, Alignment.CenterHorizontally) {
@@ -1035,7 +1045,7 @@ private fun ChoiceBar(episodes: Boolean, onFit: () -> Unit, onPanel: (Panel) -> 
         add(Triple(PlayerIcons.fit, store.prefs.fit.label, onFit))
         add(Triple(PlayerIcons.captions, Panel.Subtitles.label) { onPanel(Panel.Subtitles) })
         add(Triple(PlayerIcons.audio, Panel.Audio.label) { onPanel(Panel.Audio) })
-        add(Triple(PlayerIcons.streams, tr("Streams")) { onPanel(Panel.Quality) })
+        add(Triple(PlayerIcons.streams, if (LocalYouTubePlaying.current) tr("Quality") else tr("Streams")) { onPanel(Panel.Quality) })
         if (episodes) add(Triple(PlayerIcons.episodes, Panel.Episodes.label) { onPanel(Panel.Episodes) })
         add(Triple(PlayerIcons.more, Panel.More.label) { onPanel(Panel.More) })
     }
@@ -1193,4 +1203,11 @@ private fun BoxScope.CastList(targets: List<CastTarget>, onClose: () -> Unit, on
             Txt(tr("The video goes from this device to the TV: keep it on this Wi-Fi meanwhile."), type.small.copy(color = Ink.mute), Modifier.padding(horizontal = 22.dp, vertical = 10.dp), maxLines = 3)
         }
     }
+}
+
+/** YouTube's sizes, the one last chosen (or the nearest under it) first: then the smaller, then the bigger; a live stream before them all. */
+internal fun youTubeOrder(links: List<Stream>, want: Int): List<Stream> {
+    val live = links.filter { it.quality !in 100..4400 || it.type != "VIDEO" }
+    val sized = links - live.toSet()
+    return live + sized.filter { it.quality <= want }.sortedByDescending { it.quality } + sized.filter { it.quality > want }.sortedBy { it.quality }
 }

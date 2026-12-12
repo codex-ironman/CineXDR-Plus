@@ -380,7 +380,7 @@ fun App(store: Store) {
             if (store.entered && store.music.player.now != null && !quietPage && !store.music.player.open && (store.music.player.playing || musicPage)) {
                 val tabs = top == null
                 val wideTabs = tabs && wide
-                MiniPlayer(Modifier.align(Alignment.BottomCenter).then(if (tabs && !wide) Modifier.navigationBarsPadding().padding(bottom = 84.dp) else Modifier.navigationBarsPadding().padding(bottom = 12.dp))
+                MiniPlayer(Modifier.align(Alignment.BottomCenter).then(if (tabs && !wide) Modifier.navigationBarsPadding().padding(bottom = 62.dp) else Modifier.navigationBarsPadding().padding(bottom = 12.dp))
                     .padding(start = if (wideTabs) 88.dp else 10.dp, end = 10.dp))
             }
             if (store.entered && store.music.player.open && top !is Screen.Play) NowPlayingScreen()
@@ -573,9 +573,9 @@ private fun Tabs(nav: Nav, wide: Boolean, kept: SaveableStateHolder) {
 private fun BoxScope.TabDock(dock: Dock, small: Boolean, tabs: List<Tab>, nav: Nav, grow: () -> Unit) {
     fun on(t: Tab) = nav.tab == t || t == Tab.Library && nav.tab == Tab.Downloads
     fun go(t: Tab) { if (t == Tab.Home) nav.homeButton() else { if (t == Tab.Search && nav.tab != t) nav.searchHere = false; nav.mediaOpen = false; nav.tab = t } }
-    val place = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)
+    val place = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)
     val classic = dock == Dock.Classic
-    val shape = RoundedCornerShape(30.dp)
+    val shape = RoundedCornerShape(24.dp)
     val named = dock == Dock.Expanded
     val open = tabs.firstOrNull { on(it) } ?: tabs[0]
     // Where each tab lies in the dock, for the glass under the open one to slide to.
@@ -590,14 +590,14 @@ private fun BoxScope.TabDock(dock: Dock, small: Boolean, tabs: List<Tab>, nav: N
     }
     val l = Ink.light
     Row(
-        place.then(if (named) Modifier.padding(horizontal = 16.dp).widthIn(max = 520.dp).fillMaxWidth() else Modifier).animateContentSize().then(if (classic) Modifier.background(Ink.panel, shape) else Modifier.glassy(shape)).padding(6.dp)
+        place.then(if (named) Modifier.padding(horizontal = 16.dp).widthIn(max = 520.dp).fillMaxWidth() else Modifier).animateContentSize().then(if (classic) Modifier.background(Ink.panel, shape) else Modifier.glassy(shape)).padding(4.dp)
             .drawBehind { if (placed && classic) drawRoundRect(Ink.pandan, Offset(x.value, 0f), Size(w.value, size.height), CornerRadius(minOf(w.value, size.height) / 2))
             else if (placed) {
                 val r = CornerRadius(minOf(w.value, size.height) / 2)
                 drawRoundRect(Color.White.copy(alpha = if (l) .6f else .15f), Offset(x.value, 0f), Size(w.value, size.height), r)
                 drawRoundRect(Color.White.copy(alpha = if (l) .9f else .22f), Offset(x.value, 0f), Size(w.value, size.height), r, Stroke(1.dp.toPx()))
             } },
-        Arrangement.spacedBy(4.dp), Alignment.CenterVertically,
+        Arrangement.spacedBy(2.dp), Alignment.CenterVertically,
     ) {
         val swipe = Modifier.mediaSwipe()
         val at = { t: Tab -> Modifier.onPlaced { c -> spots[t] = c.positionInParent().x to c.size.width.toFloat() }.then(if (t == Tab.Home) swipe else Modifier) }
@@ -618,15 +618,15 @@ private fun GlassTab(t: Tab, on: Boolean, named: Boolean, modifier: Modifier, on
     val round = RoundedCornerShape(if (named) 22.dp else 24.dp)
     Box(
         modifier.pointerInput(Unit) { awaitEachGesture { awaitFirstDown(false, PointerEventPass.Initial); pressed = true; waitForUpOrCancellation(PointerEventPass.Initial); pressed = false } }
-            .pressable(if (named) 22.dp else 24.dp, onLong = onLong, onClick = onClick).then(if (named) Modifier.height(54.dp) else Modifier.size(48.dp))
+            .pressable(if (named) 22.dp else 24.dp, onLong = onLong, onClick = onClick).then(if (named) Modifier.height(48.dp) else Modifier.size(40.dp))
             .background(if (pressed && !on) Color.White.copy(alpha = if (Ink.light) .35f else .1f) else Color.Transparent, round)
             .graphicsLayer { scaleX = k; scaleY = k },
         Alignment.Center,
     ) {
         if (named) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            TabIcon(t, 20.dp, ink)
-            Txt(tabLabel(t), LocalType.current.small.copy(color = ink, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center), Modifier.padding(top = 3.dp, start = 2.dp, end = 2.dp))
-        } else TabIcon(t, 22.dp, ink)
+            TabIcon(t, 18.dp, ink)
+            Txt(tabLabel(t), LocalType.current.small.copy(color = ink, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center), Modifier.padding(top = 3.dp, start = 2.dp, end = 2.dp))
+        } else TabIcon(t, 19.dp, ink)
         if (t == Tab.Library && LocalStore.current.downloads.running.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 10.dp).size(7.dp).background(Ink.pandan, androidx.compose.foundation.shape.CircleShape))
     }
 }
@@ -718,10 +718,10 @@ private fun RailItem(t: Tab, on: Boolean, modifier: Modifier = Modifier, pill: B
     // Without its own light (the Classic dock slides one under it), the icon's colour turns as that light arrives.
     val ink by androidx.compose.animation.animateColorAsState(if (on) Ink.on else Ink.ivory, androidx.compose.animation.core.tween(if (pill) 0 else 220))
     Box(
-        modifier.pressable(24.dp, onLong = onLong, onClick = onClick).size(48.dp).background(if (on && pill) Ink.pandan else Color.Transparent, RoundedCornerShape(24.dp)),
+        modifier.pressable(20.dp, onLong = onLong, onClick = onClick).size(40.dp).background(if (on && pill) Ink.pandan else Color.Transparent, RoundedCornerShape(20.dp)),
         Alignment.Center,
     ) {
-        TabIcon(t, 22.dp, ink)
+        TabIcon(t, 19.dp, ink)
         // Downloads are in the Library: one going is shown on it.
         if (t == Tab.Library && LocalStore.current.downloads.running.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 9.dp).size(8.dp).background(if (on) Ink.on else Ink.pandan, androidx.compose.foundation.shape.CircleShape))
     }

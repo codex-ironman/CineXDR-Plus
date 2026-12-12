@@ -31,7 +31,13 @@ class AndroidAudio(private val context: Context) : AudioOut {
 
     private val exo: ExoPlayer by lazy {
         val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okhttp3.OkHttpClient()).setUserAgent("CineXDR/$APP_VERSION")
-        ExoPlayer.Builder(context).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(context, http)))
+        // Each file asked with the headers its source gave (YouTube's want the name of the app it was given to).
+        val asked = androidx.media3.datasource.ResolvingDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(context, http)) { spec ->
+            val u = spec.uri.toString()
+            val h = headers[u] ?: youTubeStreamHeaders(u)
+            if (h.isEmpty()) spec else spec.withAdditionalHeaders(h)
+        }
+        ExoPlayer.Builder(context).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(asked))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).build().apply {
                 addListener(object : Media3Player.Listener {
@@ -68,7 +74,8 @@ class AndroidAudio(private val context: Context) : AudioOut {
         }, 250)
     }
 
-    private fun item(s: MusicStream, n: NowPlaying?) = MediaItem.Builder().setUri(Uri.parse(s.url)).setMediaMetadata(MediaMetadata.Builder().apply {
+    private val headers = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
+    private fun item(s: MusicStream, n: NowPlaying?) = also { if (s.headers.isNotEmpty()) { if (headers.size > 100) headers.clear(); headers[s.url] = s.headers } }.let { MediaItem.Builder() }.setUri(Uri.parse(s.url)).setMediaMetadata(MediaMetadata.Builder().apply {
         n?.let { setTitle(it.title); setArtist(it.artist); setAlbumTitle(it.album); it.art?.let { a -> setArtworkUri(Uri.parse(a)) }; setIsPlayable(true) }
     }.build()).build()
 

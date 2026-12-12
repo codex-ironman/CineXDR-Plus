@@ -78,10 +78,16 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
     private fun sapisid(c: String): String? = c.split(';').map { it.trim() }.firstNotNullOfOrNull { kv ->
         val n = kv.substringBefore('='); if (n == "SAPISID" || n == "__Secure-3PAPISID") kv.substringAfter('=').ifEmpty { null } else null
     }
-    private fun authHeader(c: String): String? {
+    /** What YouTube's own site is asked with for the same Google account (its feed of recommendations); null when not signed in. */
+    suspend fun youTubeAuth(): Map<String, String>? {
+        val c = cookie() ?: return null
+        val a = authHeader(c, "https://www.youtube.com") ?: return null
+        return mapOf("Cookie" to c, "Authorization" to a, "X-Goog-AuthUser" to "0", "X-Origin" to "https://www.youtube.com")
+    }
+    private fun authHeader(c: String, origin: String = "https://music.youtube.com"): String? {
         val sid = sapisid(c) ?: return null
         val t = platform.now() / 1000
-        return "SAPISIDHASH ${t}_" + sha1Hex("$t $sid https://music.youtube.com")
+        return "SAPISIDHASH ${t}_" + sha1Hex("$t $sid $origin")
     }
 
     private suspend fun post(endpoint: String, extra: JsonObjectBuilder.() -> Unit): JsonObject {
@@ -368,16 +374,30 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
         return MusicPage(item.copy(name = title, art = art, sub = page.artist ?: item.sub), songs, about, year, banner = art)
     }
 
-    /** Where each song played lately plays from: YouTube's addresses last some six hours. */
-    private val streams = LinkedHashMap<String, Pair<Long, MusicStream>>()
-    override suspend fun stream(t: Song): MusicStream {
-        streams[t.id]?.takeIf { platform.now() - it.first < 4 * 3_600_000L }?.let { return it.second }
-        // The apps' answers come in one request with nothing to decipher, so a song starts at once; NewPipe after them.
-        val got = fast(t.id, VR) ?: fast(t.id, IOS) ?: platform.youTube(t.id, audioOnly = true)?.audio?.let { MusicStream(it.url, it.headers) }
-            ?: throw MusicError(tr("This song can't be played now"))
-        streams[t.id] = platform.now() to got
-        while (streams.size > 60) streams.remove(streams.keys.first())
-        return got
+    /** Where each song played lately plays from, and which way it was got: YouTube's addresses last some six hours. */
+    private val streams = LinkedHashMap<String, Triple<Long, MusicStream, Int>>()
+    /** The ways a song's sound is asked for, quickest first: an app's answer needs nothing deciphered; NewPipe deciphers the web's. */
+    private val ways = listOf<suspend (String) -> MusicStream?>(
+        { id -> fast(id, VR) },
+        { id -> platform.youTube(id, audioOnly = true)?.audio?.let { MusicStream(it.url, it.headers.ifEmpty { youTubeStreamHeaders(it.url) }) } },
+        { id -> fast(id, IOS) },
+    )
+    override suspend fun stream(t: Song): MusicStream = streamFrom(t, 0) ?: throw MusicError(tr("This song can't be played now"))
+    private suspend fun streamFrom(t: Song, first: Int): MusicStream? {
+        streams[t.id]?.takeIf { platform.now() - it.first < 4 * 3_600_000L && it.third >= first }?.let { return it.second }
+        for (i in first until ways.size) {
+            val got = try { ways[i](t.id) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } ?: continue
+            streams[t.id] = Triple(platform.now(), got, i)
+            while (streams.size > 60) streams.remove(streams.keys.first())
+            return got
+        }
+        return null
+    }
+    /** The song's sound the next way, after the player couldn't play what the last way gave; null when no way is left. */
+    suspend fun fallback(t: Song): MusicStream? {
+        val after = (streams[t.id]?.third ?: 0) + 1
+        streams.remove(t.id)
+        return if (after >= ways.size) null else streamFrom(t, after)
     }
     /** The next song's address, asked while this one plays. */
     suspend fun warm(t: Song) { runCatching { stream(t) } }
@@ -400,7 +420,7 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
         else o.o("streamingData").a("adaptiveFormats").orEmpty().mapNotNull { it as? JsonObject }
             .filter { it.s("mimeType")?.startsWith("audio/") == true && it.s("url") != null }
             .maxByOrNull { ((it["bitrate"] as? JsonPrimitive)?.intOrNull ?: 0) + if (it.s("mimeType")?.contains("mp4") == true) 0 else 10_000 }
-            ?.s("url")?.let { MusicStream(it, mapOf("User-Agent" to app.agent)) }
+            ?.s("url")?.let { MusicStream(it, youTubeStreamHeaders(it)) }
     } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
 
     /** The song's words: YouTube Music's own lyrics tab, else none (the app's lyrics finder looks elsewhere). */
@@ -452,4 +472,17 @@ fun sha1Hex(text: String): String {
         h0 += a; h1 += b; h2 += c; h3 += d; h4 += e
     }
     return intArrayOf(h0, h1, h2, h3, h4).joinToString("") { it.toUInt().toString(16).padStart(8, '0') }
+}
+
+/** What YouTube's servers want to be asked with for a file one of its apps was given: that app's own name, else a browser's. */
+fun youTubeStreamHeaders(url: String): Map<String, String> {
+    if (!url.contains("googlevideo.com") && !url.contains("youtube.com")) return emptyMap()
+    val c = Regex("[?&]c=([A-Z_0-9]+)").find(url)?.groupValues?.get(1).orEmpty()
+    return when {
+        c == "ANDROID_VR" -> mapOf("User-Agent" to "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip")
+        c == "IOS" -> mapOf("User-Agent" to "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)")
+        c.startsWith("ANDROID") -> mapOf("User-Agent" to "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip")
+        else -> mapOf("User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+            "Origin" to "https://www.youtube.com", "Referer" to "https://www.youtube.com/")
+    }
 }

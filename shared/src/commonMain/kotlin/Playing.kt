@@ -77,6 +77,8 @@ data class Prefs(
     val pauseDetails: Boolean = true,
     /** While a video opens, the streams being tried and what is being done; off, only the title's picture. */
     val openingStreams: Boolean = true,
+    /** The size YouTube's videos open at, as last chosen in the player's Streams. */
+    val ytQuality: Int = 1080,
     /** Its age rating a moment as a video starts, where it has one. */
     val startRating: Boolean = true,
     /** The speed every video starts at; a watch party plays at 1. */
