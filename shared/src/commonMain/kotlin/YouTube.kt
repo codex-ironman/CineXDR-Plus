@@ -208,6 +208,7 @@ fun YouTubeScreen(nav: Nav) {
     var endpoint by remember { mutableStateOf("search") }
     // Reads whether the person is signed in, and their picture.
     LaunchedEffect(Unit) { runCatching { google.loadAccount() } }
+    LaunchedEffect(Unit) { google.warmYouTube() }
     var searching by rememberSaveable { mutableStateOf(false) }
     var videos by remember { mutableStateOf<List<YouTubeVideo>?>(null) }
     var shorts by remember { mutableStateOf<List<YouTubeVideo>>(emptyList()) }

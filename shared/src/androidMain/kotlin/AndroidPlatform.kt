@@ -756,7 +756,8 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, source)).setSubtitleParserFactory(ReadingFactory))
             // A size the person set is there to be filled; otherwise under a minute is plenty.
             .setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(bufferMb * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false)
-                .apply { if (long) setBufferDurationsMs(50_000, 600_000, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS) }.build())
+                // It starts once a second is in (not two and a half), as YouTube's own app does.
+                .apply { if (long) setBufferDurationsMs(50_000, 600_000, 1_000, 2_500) else setBufferDurationsMs(DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, 1_000, 2_500) }.build())
             .setAudioAttributes(heard, !muted)
             .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC).build().also { made ->
                 made.addListener(Listener(made)); if (muted) made.volume = 0f

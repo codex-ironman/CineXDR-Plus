@@ -448,6 +448,8 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
             catch (e: CancellationException) { throw e } catch (_: Throwable) { null } finally { quickAsking.remove(videoId) }
     }
     /** Asked ahead, as a finger comes down on a video. */
+    /** The visitor's id, asked once ahead so the first video doesn't wait for it. */
+    fun warmYouTube() { if (visitor == null) quickScope.launch { runCatching { visitorId() } } }
     fun warmVideo(videoId: String) { if (quick[videoId] == null && quickAsking[videoId] == null) quickScope.launch { runCatching { quickVideo(videoId) } } }
     private val quick = LinkedHashMap<String, Pair<Long, Streams>>()
     private val quickAsking = HashMap<String, kotlinx.coroutines.Deferred<Streams?>>()
@@ -468,6 +470,10 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
         } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
     }
     private suspend fun askQuick(videoId: String): Streams? {
+        val began = platform.now()
+        try { return askQuickIn(videoId) } finally { println("CineXDR-YT visionOS $videoId: ${platform.now() - began} ms") }
+    }
+    private suspend fun askQuickIn(videoId: String): Streams? {
         val app = VISION
         val vid = visitorId()
         val body = buildJsonObject {
@@ -497,7 +503,8 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
                 Triple(own, t.s("displayName")?.replace(Regex("\\s*\\(?original\\)?", RegexOption.IGNORE_CASE), "")?.trim()?.let { if (own) "$it (Original)" else it } ?: tr("Original"), f.s("url")!!)
             }.sortedWith(compareBy({ !it.first }, { it.second }))
         if (sounds.isEmpty()) return null
-        val audio = sounds.map { AudioFile(it.second, it.third) }
+        // Each is made ready before the video starts: the own and three others at most.
+        val audio = sounds.take(4).map { AudioFile(it.second, it.third) }
         // One file a size: the steadiest (mp4) where there is one, the most frames.
         val videos = formats.filter { it.s("mimeType")?.startsWith("video/") == true && int(it, "height") > 0 }
             .groupBy { minOf(int(it, "height"), int(it, "width").takeIf { w -> w > 0 } ?: int(it, "height")) }
@@ -505,10 +512,8 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
             .sortedByDescending { it.first }
             .map { (h, f) -> Stream("YouTube ${h}p" + if (int(f, "fps") > 30) "${int(f, "fps")}" else "", f.s("url")!!, h, "VIDEO", youTubeStreamHeaders(f.s("url")!!), false, audio = audio, from = "YouTube") }
         if (videos.isEmpty()) return null
-        // An address can be refused as it comes: the first bytes of one are asked before it is handed on.
-        val test = videos.firstOrNull { it.quality <= 720 } ?: videos.last()
-        val ok = try { withTimeout(6_000) { platform.send(test.url, test.headers + ("Range" to "bytes=0-1"), null, "GET") }.let { it.ok || it.code == 206 } } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
-        return if (ok) Streams(videos, subs) else null
+        // Not checked first (that cost a round trip): one the player can't play is asked again another way.
+        return Streams(videos, subs)
     }
 
     /** The song's words: YouTube Music's own lyrics tab, else none (the app's lyrics finder looks elsewhere). */

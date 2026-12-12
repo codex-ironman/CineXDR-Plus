@@ -51,8 +51,12 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     LaunchedEffect(v.id) { about = runCatching { yt.watch(v.id) }.getOrNull() }
     // What plays next is asked for while this one plays: it opens at once.
     LaunchedEffect(about, player.playing) { if (player.playing) about?.related?.take(2)?.forEach { google.warmVideo(it.id) } }
+    // How long each step took, in the Logs, to find what is slow.
+    val began = remember(v.id) { store.platform.now() }
+    LaunchedEffect(player.showing) { if (player.showing) println("CineXDR-YT ${v.id}: picture after ${store.platform.now() - began} ms (${streams?.links?.getOrNull(at)?.url?.let { Regex("[?&]c=([A-Z_]+)").find(it)?.groupValues?.get(1) }})") }
     LaunchedEffect(v.id) {
         val got = runCatching { store.streams(t, t.url) }.getOrNull()
+        println("CineXDR-YT ${v.id}: streams after ${store.platform.now() - began} ms")
         if (got == null || got.links.isEmpty()) { error = tr("This video can't be played now"); return@LaunchedEffect }
         val list = got.copy(links = youTubeOrder(got.links, store.prefs.ytQuality))
         streams = list
