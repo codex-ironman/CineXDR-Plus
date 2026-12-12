@@ -198,6 +198,8 @@ class MusicPlayer(
     /** YouTube Music's radio: as the last song of the queue starts, what YouTube Music plays after it is added. */
     private var extending: Job? = null
     private fun extend(s: Song) {
+        // The song after this one, asked for now, so it starts at once.
+        queue.songs.getOrNull(queue.at + 1)?.let { n -> scope.launch { (source(n.source) as? YouTubeMusic)?.warm(n) } }
         if (queue.at < queue.songs.size - 1 || queue.repeat != Repeat.Off || extending?.isActive == true) return
         extending = scope.launch {
             val yt = source(s.source) as? YouTubeMusic ?: return@launch

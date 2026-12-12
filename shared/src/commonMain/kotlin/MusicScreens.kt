@@ -18,6 +18,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -219,23 +222,109 @@ private fun QuickPicks(songs: List<Song>, edge: Dp) {
     }
 }
 
-/** A row of Music's home. */
+/** A row of Music's home, as BitChord lays each kind out: songs four to a column, moods as coloured tiles, videos wide, the rest as square cards. */
 @Composable
-fun MusicRow(shelf: MusicShelf, edge: Dp, nav: Nav) {
-    val store = LocalStore.current; val type = LocalType.current
-    val w = if (LocalWide.current) 168.dp else 136.dp
-    // Artists and stations in circles a little smaller than albums, as faces are.
-    val roundW = if (LocalWide.current) 136.dp else 112.dp
-    Column(Modifier.padding(top = 6.dp, bottom = 28.dp)) {
-        Txt(shelf.name, type.row.copy(fontSize = 19.sp), Modifier.padding(start = edge, end = edge, bottom = 12.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (shelf.tracks.isNotEmpty()) itemsIndexed(shelf.tracks, key = { i, s -> "$i" + s.key }) { i, s ->
-                MusicCard(s.title, s.artist, s.art, if (s.live) roundW else w, s.live, { songSheet(store, nav, s) }) { store.music.player.play(shelf.tracks, i) }
+fun MusicRow(shelf: MusicShelf, edge: Dp, nav: Nav, big: Boolean = false) {
+    val store = LocalStore.current; val type = LocalType.current; val wide = LocalWide.current
+    val w = if (wide) 176.dp else 156.dp
+    val roundW = if (wide) 150.dp else 132.dp
+    val songsOnly = shelf.items.isEmpty() && shelf.tracks.isNotEmpty()
+    val videos = songsOnly && shelf.tracks.count { it.genre == "video" } > shelf.tracks.size / 2
+    val moods = shelf.items.isNotEmpty() && shelf.items.all { it.kind == MusicKind.Genre }
+    Column(Modifier.padding(bottom = 26.dp)) {
+        Txt(shelf.name, type.row.copy(fontSize = 21.sp, fontWeight = FontWeight.Bold), Modifier.padding(start = edge, end = edge, top = 10.dp, bottom = 12.dp), maxLines = 2)
+        when {
+            // Quick picks, Recently played: four songs to a column, columns side by side.
+            songsOnly && !videos -> BoxWithConstraints {
+                val colW = if (wide) 380.dp else maxWidth - edge * 2 - 28.dp
+                LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    itemsIndexed(shelf.tracks.chunked(4), key = { i, _ -> "c$i" }) { c, col ->
+                        Column(Modifier.width(colW)) { col.forEachIndexed { j, s -> CompactSong(s, { songSheet(store, nav, s) }) { store.music.player.play(shelf.tracks, c * 4 + j) } } }
+                    }
+                }
             }
-            itemsIndexed(shelf.items, key = { _, it -> it.key }) { i, it ->
-                if (it.kind == MusicKind.Genre || it.kind == MusicKind.Stations && it.art == null) GenreTile(it.name, i) { nav.push(Screen.MusicOf(it)) }
-                else MusicCard(it.name, it.sub ?: it.kind.label, it.art, if (it.kind == MusicKind.Artist) roundW else w, it.kind == MusicKind.Artist) { nav.push(Screen.MusicOf(it)) }
+            moods -> LazyHorizontalGrid(GridCells.Fixed(2), Modifier.height(if (wide) 136.dp else 124.dp), contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(shelf.items, key = { it.key }) { m -> MoodTile(m) { nav.push(Screen.MusicOf(m)) } }
             }
+            else -> LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (shelf.tracks.isNotEmpty()) itemsIndexed(shelf.tracks, key = { i, s -> "$i" + s.key }) { i, s ->
+                    if (s.genre == "video") VideoCard(s, { songSheet(store, nav, s) }) { store.music.player.play(shelf.tracks, i) }
+                    else MusicCard(s.title, s.artist, s.art, if (s.live) roundW else w, s.live, { songSheet(store, nav, s) }) { store.music.player.play(shelf.tracks, i) }
+                }
+                itemsIndexed(shelf.items, key = { _, it -> it.key }) { i, it ->
+                    if (big) TopPick(it) { nav.push(Screen.MusicOf(it)) }
+                    else if (it.kind == MusicKind.Genre || it.kind == MusicKind.Stations && it.art == null) GenreTile(it.name, i) { nav.push(Screen.MusicOf(it)) }
+                    else MusicCard(it.name, it.sub ?: it.kind.label, it.art, if (it.kind == MusicKind.Artist) roundW else w, it.kind == MusicKind.Artist) { nav.push(Screen.MusicOf(it)) }
+                }
+            }
+        }
+    }
+}
+
+/** A song in a column of four: its cover, name and artist, and more at its end. */
+@Composable
+private fun CompactSong(s: Song, more: () -> Unit, onClick: () -> Unit) {
+    val type = LocalType.current; val p = LocalStore.current.music.player
+    val now = p.now?.key == s.key
+    Row(Modifier.fillMaxWidth().pressable(8.dp, onLong = more, onClick = onClick).padding(vertical = 5.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        if (s.genre == "video") Box(Modifier.width(85.dp).height(48.dp)) { Poster(Title(s.title, s.art ?: "", "music", s.art), 85.dp, 48.dp, Modifier, s.art, 7.dp) }
+        else Art(s.title, s.art, 48.dp, radius = 7.dp)
+        Column(Modifier.weight(1f)) {
+            Txt(s.title, type.label.copy(fontSize = 16.sp, color = if (now) Ink.pandan else Ink.ivory), maxLines = 1)
+            Txt(s.artist.orEmpty(), type.small.copy(color = Ink.mute, fontSize = 14.sp), maxLines = 1)
+        }
+        Box(Modifier.size(36.dp).pressable(18.dp, onClick = more), Alignment.Center) { Icon(MusicIcons.dots, 18.dp, Ink.mute) }
+    }
+}
+
+/** A music video: its frame at 16:9, its name and artist under it. */
+@Composable
+private fun VideoCard(s: Song, more: () -> Unit, onClick: () -> Unit) {
+    val type = LocalType.current
+    Column(Modifier.width(248.dp).pressable(12.dp, onLong = more, onClick = onClick)) {
+        Poster(Title(s.title, s.art ?: "", "music", s.art), 248.dp, 140.dp, Modifier, s.art, 12.dp)
+        Txt(s.title, type.label.copy(fontSize = 15.sp), Modifier.padding(top = 10.dp), maxLines = 1)
+        Txt(s.artist.orEmpty(), type.small.copy(color = Ink.mute), maxLines = 1)
+    }
+}
+
+/** A mood or genre: a tile in YouTube Music's own colour for it. */
+@Composable
+private fun MoodTile(m: MusicItem, onClick: () -> Unit) {
+    val c = m.sub?.removePrefix("#")?.toLongOrNull(16)?.let { Color(0xFF000000 or it) } ?: tileColours[(m.name.hashCode() and 0x7fffffff) % tileColours.size]
+    Box(Modifier.width(if (LocalWide.current) 190.dp else 160.dp).fillMaxHeight().pressable(10.dp, onClick = onClick)
+        .background(Brush.linearGradient(listOf(lerp(c, Color.Black, .25f), lerp(c, Color.Black, .6f))), RoundedCornerShape(10.dp)).padding(horizontal = 14.dp), Alignment.CenterStart) {
+        Box(Modifier.align(Alignment.CenterStart).width(4.dp).height(26.dp).background(c, RoundedCornerShape(2.dp)))
+        Txt(m.name, LocalType.current.label.copy(color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold), Modifier.padding(start = 14.dp), maxLines = 2)
+    }
+}
+
+/** Top picks: a big card, its picture filling it, its name over the foot of it. */
+@Composable
+private fun TopPick(it: MusicItem, onClick: () -> Unit) {
+    val type = LocalType.current
+    val w = if (LocalWide.current) 260.dp else 230.dp; val h = w * 1.25f
+    val colour = rememberCoverColour(it.art).value
+    Box(Modifier.size(w, h).pressable(16.dp, onClick = onClick).background(colour, RoundedCornerShape(16.dp))) {
+        if (it.art != null) Poster(Title(it.name, it.art, "music", it.art), w, w, Modifier, it.art, 16.dp)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .5f to Color.Transparent, .8f to colour, 1f to colour), RoundedCornerShape(16.dp)))
+        Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
+            Txt(it.kind.label.uppercase(), type.small.copy(color = Color.White.copy(alpha = .7f), fontSize = 11.sp, fontWeight = FontWeight.Bold))
+            Txt(it.name, type.title.copy(color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold), maxLines = 2)
+            it.sub?.let { s -> Txt(s, type.small.copy(color = Color.White.copy(alpha = .75f)), maxLines = 2) }
+        }
+    }
+}
+
+/** YouTube Music, not signed in: what signing in with Google brings, and the way to it. */
+@Composable
+private fun SignInBanner(edge: Dp, onClick: () -> Unit) {
+    val type = LocalType.current
+    Column(Modifier.padding(horizontal = edge, vertical = 8.dp).fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFFB3123A), Color(0xFF5B21B6), Color(0xFF1E3A8A))), RoundedCornerShape(18.dp)).padding(18.dp)) {
+        Txt(tr("Sign in with Google"), type.title.copy(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold))
+        Txt(tr("Your mixes, likes, playlists and what you played, from YouTube Music."), type.body.copy(color = Color.White.copy(alpha = .85f)), Modifier.padding(top = 4.dp), maxLines = 3)
+        Box(Modifier.padding(top = 14.dp).background(Color.White, RoundedCornerShape(20.dp)).pressable(20.dp, onClick = onClick).padding(horizontal = 18.dp, vertical = 9.dp)) {
+            Txt(tr("Sign in"), type.label.copy(color = Color.Black, fontWeight = FontWeight.Bold))
         }
     }
 }
@@ -250,11 +339,22 @@ fun MusicScreen(nav: Nav) {
     LaunchedEffect(store.saved.servers) { sources = m.sources.all() }
     LaunchedEffect(m.shown) { m.home() }
     val list = rememberLazyListState()
+    // Near the end of home, the next part of it.
+    LaunchedEffect(list, m.shown) {
+        snapshotFlow { list.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 3 } }.collect { if (it && m.found == null) m.more() }
+    }
+    LaunchedEffect(Unit) { runCatching { m.sources.youtube.loadAccount() } }
     LazyColumn(Modifier.fillMaxSize().ground().scrollBar(list), list, contentPadding = PaddingValues(bottom = 190.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().clearOfTop().padding(start = edge, end = edge, top = 28.dp, bottom = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Txt(tr("Music"), type.hero.copy(fontSize = 34.sp, lineHeight = 38.sp), Modifier.weight(1f))
+            val yt = m.sources.youtube
+            Row(Modifier.fillMaxWidth().clearOfTop().padding(start = edge, end = edge, top = 22.dp, bottom = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Txt(tr("Music"), type.hero.copy(fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Black), Modifier.weight(1f))
                 if (m.player.now != null) Tap(MusicIcons.note, on = true) { m.player.open = true }
+                val who = yt.account
+                if (yt.signedIn) Box(Modifier.size(38.dp).pressable(19.dp) {
+                    nav.sheet = Sheet(who?.first ?: tr("Google account"), null, listOf(tr("Stay signed in") to {}, tr("Sign out") to { scope.launch { yt.signOut(); m.home(again = true) }; Unit }))
+                }, Alignment.Center) { if (who?.second != null) Art(who.first, who.second, 38.dp, round = true) else Icon(MusicIcons.person, 22.dp, Ink.ivory) }
+                else Box(Modifier.background(Ink.raised, RoundedCornerShape(18.dp)).pressable(18.dp) { scope.launch { if (yt.signIn()) m.home(again = true) } }.padding(horizontal = 14.dp, vertical = 8.dp)) { Txt(tr("Sign in"), type.label.copy(fontSize = 14.sp)) }
             }
         }
         item {
@@ -282,7 +382,11 @@ fun MusicScreen(nav: Nav) {
                         Txt(error, type.body, maxLines = 4); Button(tr("Try again")) { scope.launch { m.home(again = true) } }
                     }
                 }
-                rows?.forEach { r -> item(key = m.shown + r.name) { MusicRow(r, edge, nav) } }
+                if (m.shown == m.sources.youtube.id && !m.sources.youtube.signedIn) item(key = "signin") { SignInBanner(edge) { scope.launch { if (m.sources.youtube.signIn()) m.home(again = true) } } }
+                // The first row of cards (YouTube Music's mixes for you) as big Top picks.
+                val top = rows?.indexOfFirst { it.items.isNotEmpty() && it.items.none { i -> i.kind == MusicKind.Genre } } ?: -1
+                rows?.forEachIndexed { i, r -> item(key = m.shown + i + r.name) { MusicRow(r, edge, nav, big = i == top && m.shown == m.sources.youtube.id) } }
+                if (m.loadingMore) item { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { Busy() } }
             }
         }
     }

@@ -135,6 +135,8 @@ interface Platform {
     suspend fun send(url: String, headers: Map<String, String>, body: String?, method: String? = null): Answer
     /** A YouTube video's streams, as NewPipe's extractor finds them; null where this platform has no extractor. */
     suspend fun youTube(id: String, audioOnly: Boolean = false): YouTubeMedia? = null
+    /** Google's own sign-in page, for YouTube Music; the cookies it leaves, or null where there is none (or it was closed). */
+    suspend fun googleSignIn(): String? = null
     fun socket(url: String, onText: (String) -> Unit, onEnd: (code: Int) -> Unit): Socket
     /** Kept where other apps can't read it. */
     suspend fun secret(name: String): String?

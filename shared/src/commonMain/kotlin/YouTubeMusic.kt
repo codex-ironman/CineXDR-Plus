@@ -1,9 +1,13 @@
 package com.cinexdr
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
 /*
@@ -49,6 +53,37 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
     override val name = "YouTube Music"
 
     private var visitor: String? = null
+
+    // ---- the person's Google account (YouTube Music signed in) ----
+    private var cookie by androidx.compose.runtime.mutableStateOf<String?>(null)
+    private var cookieRead = false
+    private suspend fun cookie(): String? { if (!cookieRead) { cookie = platform.secret("ytm-cookie"); cookieRead = true }; return cookie }
+    var account by androidx.compose.runtime.mutableStateOf<Pair<String, String?>?>(null); private set
+    val signedIn get() = cookie != null
+    /** Google's own sign-in page (on Android); what it leaves is kept, and Music is the person's own after it. */
+    suspend fun signIn(): Boolean {
+        val c = platform.googleSignIn() ?: return false
+        if (sapisid(c) == null) return false
+        platform.keepSecret("ytm-cookie", c); cookie = c; cookieRead = true; visitor = null; homeToken = null
+        runCatching { loadAccount() }
+        return true
+    }
+    suspend fun signOut() { platform.keepSecret("ytm-cookie", null); cookie = null; account = null; visitor = null; homeToken = null }
+    suspend fun loadAccount() {
+        if (cookie() == null) return
+        val o = post("account/account_menu") {}
+        val h = collect(o, "activeAccountHeaderRenderer").firstOrNull()
+        account = h?.let { (it.o("accountName").runs().ifBlank { null } ?: return@let null) to it.o("accountPhoto").a("thumbnails").best() }
+    }
+    private fun sapisid(c: String): String? = c.split(';').map { it.trim() }.firstNotNullOfOrNull { kv ->
+        val n = kv.substringBefore('='); if (n == "SAPISID" || n == "__Secure-3PAPISID") kv.substringAfter('=').ifEmpty { null } else null
+    }
+    private fun authHeader(c: String): String? {
+        val sid = sapisid(c) ?: return null
+        val t = platform.now() / 1000
+        return "SAPISIDHASH ${t}_" + sha1Hex("$t $sid https://music.youtube.com")
+    }
+
     private suspend fun post(endpoint: String, extra: JsonObjectBuilder.() -> Unit): JsonObject {
         val body = buildJsonObject {
             putJsonObject("context") {
@@ -66,8 +101,10 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
             put("X-YouTube-Client-Name", "67"); put("X-YouTube-Client-Version", "1.20250101.01.00")
             put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
             visitor?.let { put("X-Goog-Visitor-Id", it) }
+            cookie()?.let { c -> put("Cookie", c); authHeader(c)?.let { put("Authorization", it) }; put("X-Goog-AuthUser", "0"); put("X-Origin", "https://music.youtube.com") }
         }
         val a = withTimeout(20_000) { platform.send("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false", headers, body) }
+        if (a.code == 401 && cookie != null) { signOut(); throw MusicError(tr("Your Google sign-in ended. Sign in again")) }
         if (!a.ok) throw MusicError(tr("YouTube Music answered {1}", a.code))
         val o = withContext(Dispatchers.Default) { ytLax.parseToJsonElement(a.text).jsonObject }
         if (visitor == null) visitor = o.o("responseContext").s("visitorData")
@@ -182,17 +219,53 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
 
     // ---- what Music asks ----
 
-    override suspend fun home(): List<MusicShelf> {
+    private var homeToken: String? = null
+    override suspend fun home(): List<MusicShelf> = kotlinx.coroutines.coroutineScope {
+        val mine = async { if (cookie() != null) runCatching { library() }.getOrDefault(emptyList()) else emptyList() }
+        val moods = async { runCatching { moods() }.getOrNull() }
+        if (cookie() != null && account == null) launch { runCatching { loadAccount() } }
         val o = post("browse") { put("browseId", "FEmusic_home") }
-        val shelves = shelvesOf(tabSections(o)).toMutableList()
-        // A second helping of home, as YouTube Music gives it on scrolling.
-        val token = o.o("contents").o("singleColumnBrowseResultsRenderer").a("tabs")?.firstOrNull()
-            .o("tabRenderer").o("content").o("sectionListRenderer").a("continuations")?.firstOrNull().o("nextContinuationData").s("continuation")
-        if (token != null) runCatching {
-            val more = post("browse") { put("continuation", token) }
-            shelves += shelvesOf(more.o("continuationContents").o("sectionListContinuation").a("contents").orEmpty())
-        }
-        return shelves
+        val sections = tabSections(o)
+        homeToken = o.o("contents").o("singleColumnBrowseResultsRenderer").a("tabs")?.firstOrNull().o("tabRenderer").o("content").o("sectionListRenderer")
+            .a("continuations")?.firstOrNull().o("nextContinuationData").s("continuation")
+        val shelves = shelvesOf(sections)
+        val m = moods.await()
+        // Find your mood after the first row, as BitChord and Apple Music have it.
+        mine.await() + shelves.take(1) + listOfNotNull(m) + shelves.drop(1)
+    }
+
+    /** The next part of home, as YouTube Music gives it on scrolling; empty at its end. */
+    suspend fun more(): List<MusicShelf> {
+        val token = homeToken ?: return emptyList()
+        val o = post("browse") { put("continuation", token) }
+        val c = o.o("continuationContents").o("sectionListContinuation")
+        homeToken = c.a("continuations")?.firstOrNull().o("nextContinuationData").s("continuation")
+        return shelvesOf(c.a("contents").orEmpty())
+    }
+    val hasMore get() = homeToken != null
+
+    /** The person's own: songs they liked, their playlists, what they played lately. */
+    private suspend fun library(): List<MusicShelf> = kotlinx.coroutines.coroutineScope {
+        val liked = async { runCatching { collect(post("browse") { put("browseId", "FEmusic_liked_videos") }, "musicResponsiveListItemRenderer").mapNotNull { rowSong(it) } }.getOrDefault(emptyList()) }
+        val lists = async { runCatching { collect(post("browse") { put("browseId", "FEmusic_liked_playlists") }, "musicTwoRowItemRenderer").mapNotNull { card(it)?.first } }.getOrDefault(emptyList()) }
+        val history = async { runCatching { collect(post("browse") { put("browseId", "FEmusic_history") }, "musicResponsiveListItemRenderer").mapNotNull { rowSong(it) } }.getOrDefault(emptyList()) }
+        listOfNotNull(
+            history.await().distinctBy { it.id }.take(40).takeIf { it.isNotEmpty() }?.let { MusicShelf(tr("Recently played"), it) },
+            liked.await().take(40).takeIf { it.isNotEmpty() }?.let { MusicShelf(tr("Your likes"), it) },
+            lists.await().takeIf { it.isNotEmpty() }?.let { MusicShelf(tr("Your playlists"), items = it) },
+        )
+    }
+
+    /** Moods and genres, as coloured tiles: their colour rides in [MusicItem.sub]. */
+    private suspend fun moods(): MusicShelf? {
+        val o = post("browse") { put("browseId", "FEmusic_moods_and_genres") }
+        val tiles = collect(o, "musicNavigationButtonRenderer").mapNotNull { b ->
+            val name = b.o("buttonText").runs().ifBlank { return@mapNotNull null }
+            val e = b.o("clickCommand").o("browseEndpoint") ?: return@mapNotNull null
+            val colour = (b.o("solid")?.get("leftStripeColor") as? JsonPrimitive)?.longOrNull
+            MusicItem(MusicKind.Genre, (e.s("browseId") ?: return@mapNotNull null) + "|" + e.s("params").orEmpty(), name, id, colour?.let { "#" + (it and 0xFFFFFF).toString(16).padStart(6, '0') })
+        }.distinctBy { it.name }.take(24)
+        return if (tiles.isEmpty()) null else MusicShelf(tr("Find your mood"), items = tiles)
     }
 
     override suspend fun search(query: String): MusicFound {
@@ -236,6 +309,13 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
     }
 
     override suspend fun page(item: MusicItem): MusicPage {
+        if (item.kind == MusicKind.Genre && '|' in item.id) {
+            val (b, params) = item.id.split('|', limit = 2)
+            val o = post("browse") { put("browseId", b); if (params.isNotEmpty()) put("params", params) }
+            val lists = collect(o, "musicTwoRowItemRenderer").mapNotNull { card(it)?.first }.distinctBy { it.id }
+            val songs = collect(o, "musicResponsiveListItemRenderer").mapNotNull { rowSong(it) }
+            return MusicPage(item, songs, null, null, lists.filter { it.kind == MusicKind.Album }, lists.filter { it.kind != MusicKind.Album })
+        }
         val browseId = if (item.kind == MusicKind.Playlist && !item.id.startsWith("VL") && !item.id.startsWith("RD")) "VL" + item.id else item.id
         val o = post("browse") { put("browseId", browseId) }
         return when (item.kind) {
@@ -288,25 +368,39 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
         return MusicPage(item.copy(name = title, art = art, sub = page.artist ?: item.sub), songs, about, year, banner = art)
     }
 
+    /** Where each song played lately plays from: YouTube's addresses last some six hours. */
+    private val streams = LinkedHashMap<String, Pair<Long, MusicStream>>()
     override suspend fun stream(t: Song): MusicStream {
-        platform.youTube(t.id, audioOnly = true)?.audio?.let { return MusicStream(it.url, it.headers) }
-        return vrAudio(t.id) ?: throw MusicError(tr("This song can't be played now"))
+        streams[t.id]?.takeIf { platform.now() - it.first < 4 * 3_600_000L }?.let { return it.second }
+        // The apps' answers come in one request with nothing to decipher, so a song starts at once; NewPipe after them.
+        val got = fast(t.id, VR) ?: fast(t.id, IOS) ?: platform.youTube(t.id, audioOnly = true)?.audio?.let { MusicStream(it.url, it.headers) }
+            ?: throw MusicError(tr("This song can't be played now"))
+        streams[t.id] = platform.now() to got
+        while (streams.size > 60) streams.remove(streams.keys.first())
+        return got
     }
+    /** The next song's address, asked while this one plays. */
+    suspend fun warm(t: Song) { runCatching { stream(t) } }
 
     override suspend fun keep(t: Song): MusicStream? = runCatching { stream(t) }.getOrNull()
 
-    /** The sound file the VR app is given, which needs no deciphering. */
-    private suspend fun vrAudio(videoId: String): MusicStream? = try {
-        val agent = "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+    private class App(val name: String, val version: String, val agent: String, val extra: JsonObjectBuilder.() -> Unit)
+    private val VR = App("ANDROID_VR", "1.65.10", "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip") { put("deviceMake", "Oculus"); put("deviceModel", "Quest 3"); put("androidSdkVersion", 32); put("osName", "Android"); put("osVersion", "12L") }
+    private val IOS = App("IOS", "21.26.4", "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)") { put("deviceMake", "Apple"); put("deviceModel", "iPhone16,2"); put("osName", "iPhone"); put("osVersion", "18.3.2.22D82") }
+
+    /** The best sound file one of YouTube's apps is given for [videoId]; null where it is refused one. */
+    private suspend fun fast(videoId: String, app: App): MusicStream? = try {
         val body = buildJsonObject {
-            put("videoId", videoId)
-            putJsonObject("context") { putJsonObject("client") { put("clientName", "ANDROID_VR"); put("clientVersion", "1.62.27"); put("deviceModel", "Quest 3"); put("androidSdkVersion", 32); put("osName", "Android"); put("osVersion", "12L"); put("hl", "en") } }
+            put("videoId", videoId); put("contentCheckOk", true); put("racyCheckOk", true)
+            putJsonObject("context") { putJsonObject("client") { put("clientName", app.name); put("clientVersion", app.version); put("hl", "en"); visitor?.let { put("visitorData", it) }; app.extra(this) } }
         }.toString()
-        val a = withTimeout(15_000) { platform.send("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", mapOf("Content-Type" to "application/json", "User-Agent" to agent), body) }
-        val f = ytLax.parseToJsonElement(a.text).jsonObject.o("streamingData").a("adaptiveFormats").orEmpty().mapNotNull { it as? JsonObject }
+        val a = withTimeout(12_000) { platform.send("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", mapOf("Content-Type" to "application/json", "User-Agent" to app.agent), body) }
+        val o = ytLax.parseToJsonElement(a.text).jsonObject
+        if (o.o("playabilityStatus").s("status") != "OK") null
+        else o.o("streamingData").a("adaptiveFormats").orEmpty().mapNotNull { it as? JsonObject }
             .filter { it.s("mimeType")?.startsWith("audio/") == true && it.s("url") != null }
-            .maxByOrNull { (it["bitrate"] as? JsonPrimitive)?.intOrNull ?: 0 }
-        f?.s("url")?.let { MusicStream(it, mapOf("User-Agent" to agent)) }
+            .maxByOrNull { ((it["bitrate"] as? JsonPrimitive)?.intOrNull ?: 0) + if (it.s("mimeType")?.contains("mp4") == true) 0 else 10_000 }
+            ?.s("url")?.let { MusicStream(it, mapOf("User-Agent" to app.agent)) }
     } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
 
     /** The song's words: YouTube Music's own lyrics tab, else none (the app's lyrics finder looks elsewhere). */
@@ -335,3 +429,27 @@ data class YouTubeMedia(
     val title: String?, val channel: String?, val art: String?, val ms: Long,
     val audio: YouTubeFile?, val videos: List<Stream>, val live: String?, val subtitles: List<YouTubeFile> = emptyList(),
 )
+
+
+/** SHA-1 of [text], in hex: Google's signature of a signed-in request asks for it. */
+fun sha1Hex(text: String): String {
+    val msg = text.encodeToByteArray()
+    val ml = msg.size.toLong() * 8
+    val padded = ByteArray(((msg.size + 9 + 63) / 64) * 64)
+    msg.copyInto(padded); padded[msg.size] = 0x80.toByte()
+    for (i in 0 until 8) padded[padded.size - 1 - i] = (ml ushr (8 * i)).toByte()
+    var h0 = 0x67452301; var h1 = 0xEFCDAB89.toInt(); var h2 = 0x98BADCFE.toInt(); var h3 = 0x10325476; var h4 = 0xC3D2E1F0.toInt()
+    val w = IntArray(80)
+    for (chunk in padded.indices step 64) {
+        for (i in 0 until 16) w[i] = ((padded[chunk + 4 * i].toInt() and 0xff) shl 24) or ((padded[chunk + 4 * i + 1].toInt() and 0xff) shl 16) or ((padded[chunk + 4 * i + 2].toInt() and 0xff) shl 8) or (padded[chunk + 4 * i + 3].toInt() and 0xff)
+        for (i in 16 until 80) w[i] = (w[i - 3] xor w[i - 8] xor w[i - 14] xor w[i - 16]).rotateLeft(1)
+        var a = h0; var b = h1; var c = h2; var d = h3; var e = h4
+        for (i in 0 until 80) {
+            val (f, k) = when (i) { in 0..19 -> ((b and c) or (b.inv() and d)) to 0x5A827999; in 20..39 -> (b xor c xor d) to 0x6ED9EBA1; in 40..59 -> ((b and c) or (b and d) or (c and d)) to 0x8F1BBCDC.toInt(); else -> (b xor c xor d) to 0xCA62C1D6.toInt() }
+            val t = a.rotateLeft(5) + f + e + k + w[i]
+            e = d; d = c; c = b.rotateLeft(30); b = a; a = t
+        }
+        h0 += a; h1 += b; h2 += c; h3 += d; h4 += e
+    }
+    return intArrayOf(h0, h1, h2, h3, h4).joinToString("") { it.toUInt().toString(16).padStart(8, '0') }
+}

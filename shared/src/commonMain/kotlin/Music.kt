@@ -35,7 +35,7 @@ data class MusicItem(val kind: MusicKind, val id: String, val name: String, val 
 }
 
 /** A row on Music's home: tracks, or cards. */
-@Immutable data class MusicShelf(val name: String, val tracks: List<Song> = emptyList(), val items: List<MusicItem> = emptyList(), /** Stations: shown round, as a radio's dial. */ val round: Boolean = false)
+@Serializable @Immutable data class MusicShelf(val name: String, val tracks: List<Song> = emptyList(), val items: List<MusicItem> = emptyList(), /** Stations: shown round, as a radio's dial. */ val round: Boolean = false)
 
 @Immutable data class MusicFound(
     val tracks: List<Song> = emptyList(), val albums: List<MusicItem> = emptyList(), val artists: List<MusicItem> = emptyList(),

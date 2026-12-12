@@ -67,6 +67,12 @@ private const val AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (K
 
 class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Platform {
     override suspend fun youTube(id: String, audioOnly: Boolean): YouTubeMedia? = NewPipeYouTube.media(id, audioOnly)
+    override suspend fun googleSignIn(): String? {
+        GoogleSignIn.waiting?.complete(null)
+        val wait = kotlinx.coroutines.CompletableDeferred<String?>().also { GoogleSignIn.waiting = it }
+        context.startActivity(android.content.Intent().setClassName(context.packageName, "com.cinexdr.app.GoogleLoginActivity").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        return wait.await()
+    }
     // Before the first client is made: each keeps the way to a proxy there was then.
     init { Proxies.install() }
     override val isTv = Probe.on(16) || context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
