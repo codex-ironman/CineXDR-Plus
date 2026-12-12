@@ -95,7 +95,12 @@ sealed interface Screen {
     data object PlayLink : Screen
     /** Settings, Stremio: the add-ons, behind the password. */
     data object StremioAddons : Screen
-    /** A YouTube video's own page: it plays at the top, what to watch next below. */
+    /** Preserve loaded channel pages while a video is open. */
+    class ChannelOf(val creator: YouTubeCreator, val fromVideo: String? = null) : Screen {
+        var section by mutableStateOf(UploadSection.Videos)
+        var page by mutableStateOf<ChannelUploadPage?>(null)
+        var revision = -1
+    }
     class YouTubeWatch(val video: YouTubeVideo) : Screen {
         // Include navigation and player construction. Returning from fullscreen is a separate start.
         var tappedAt: kotlin.time.TimeMark? = kotlin.time.TimeSource.Monotonic.markNow()
@@ -326,6 +331,7 @@ fun App(store: Store) {
                     Screen.Me -> ProfilePage(nav)
                     Screen.PlayLink -> PlayLinkPage(nav)
                     Screen.StremioAddons -> StremioAddonsScreen(nav)
+                    is Screen.ChannelOf -> kept.SaveableStateProvider("channel:$d:${top.creator.id ?: top.fromVideo}") { YouTubeChannelScreen(top, nav) }
                     is Screen.YouTubeWatch -> CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) { YouTubeWatchScreen(top, nav) }
                     is Screen.LiveChannels -> kept.SaveableStateProvider("live") { LiveScreen(top, nav) }
                     is Screen.ExploreFind -> kept.SaveableStateProvider("explore find:${top.what}") { ExploreFindScreen(top, nav) }

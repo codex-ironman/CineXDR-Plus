@@ -36,3 +36,28 @@ internal fun subscriptionConfirmed(root: JsonElement?, id: String): Boolean {
     val action = root.findField("updateSubscribeButtonAction") ?: root.findField("subscriptionStateEntity")
     return action.value("channelId") == id && (action.flag("subscribed") ?: action.flag("isSubscribed")) == true
 }
+
+data class YouTubeCreator(val id: String?, val name: String, val avatar: String?, val subtitle: String? = null)
+data class ChannelUploadPage(val creator: YouTubeCreator, val feed: YouTubeFound, val subscription: YouTubeChannel?)
+
+internal fun channelButton(header: JsonElement?, id: String): YouTubeChannel? {
+    val model = header.findField("subscribeButtonRenderer") ?: header.findField("subscribeButtonViewModel") ?: return null
+    val endpoint = model.findField("subscribeEndpoint")
+    val target = (endpoint.field("channelIds") as? JsonArray)?.singleOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull }
+    if ((target != null && target != id) || model.value("channelId")?.let { it != id } == true) return null
+    return YouTubeChannel(id, model.flag("subscribed") ?: model.flag("isSubscribed"), endpoint.value("params"))
+}
+
+internal fun channelContent(root: JsonElement): JsonElement? {
+    val tabs = (root.field("contents").field("twoColumnBrowseResultsRenderer").field("tabs") as? JsonArray)
+        ?: (root.field("contents").field("singleColumnBrowseResultsRenderer").field("tabs") as? JsonArray)
+        ?: return root.field("contents")
+    val rendered = tabs.mapNotNull { it.field("tabRenderer") }
+    return (rendered.firstOrNull { it.flag("selected") == true } ?: rendered.firstOrNull { it.field("content") != null })?.field("content")
+}
+
+enum class UploadSection(val label: String, val params: String, val path: String) {
+    Videos("Videos", "EgZ2aWRlb3PyBgQKAjoA", "videos"),
+    Shorts("Shorts", "EgZzaG9ydHPyBgUKA5oBAA==", "shorts"),
+    Live("Live", "EgdzdHJlYW1z8gYECgJ6AA==", "streams")
+}

@@ -244,11 +244,15 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val pic = about?.avatar ?: v.avatar
-                    if (pic != null) Poster(Title(v.channel ?: "", pic, YOUTUBE, pic), 38.dp, 38.dp, Modifier, pic, 19.dp)
-                    else Box(Modifier.size(38.dp).background(Ink.raised, CircleShape), Alignment.Center) { Txt(ownerName?.take(1).orEmpty(), type.label) }
-                    Column(Modifier.weight(1f)) {
-                        Txt(ownerName.orEmpty(), type.label.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium))
-                        about?.subs?.let { Txt(it, type.small.copy(color = Ink.mute, fontSize = 12.sp)) }
+                    Row(Modifier.weight(1f).pressable(16.dp) {
+                        player.pause()
+                        nav.push(Screen.ChannelOf(YouTubeCreator(channel?.id, ownerName.orEmpty(), pic, about?.subs), v.id))
+                    }, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ChannelAvatar(ownerName.orEmpty(), pic, 38.dp)
+                        Column(Modifier.weight(1f)) {
+                            Txt(ownerName ?: tr("Channel"), type.label.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium))
+                            about?.subs?.let { Txt(it, type.small.copy(color = Ink.mute, fontSize = 12.sp)) }
+                        }
                     }
                     Box(Modifier.pressable(18.dp) { subscribe() }
                         .background(if (subscribed) Ink.raised else Ink.pandan, RoundedCornerShape(18.dp))

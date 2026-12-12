@@ -24,4 +24,18 @@ class YouTubeSubscriptionTest {
         assertFalse(subscriptionConfirmed(Json.parseToJsonElement("{}"), id))
         assertFalse(subscriptionConfirmed(Json.parseToJsonElement("""{"responseContext":{"mainAppWebResponseContext":{"loggedOut":true}},"actions":[$result]}"""), id))
     }
+
+    @Test fun selectsOnlyTheActiveChannelTab() {
+        val root = Json.parseToJsonElement("""{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"wrong":"home"}}},
+          {"tabRenderer":{"selected":true,"content":{"correct":"uploads"}}}
+        ]}}}""")
+        assertEquals(Json.parseToJsonElement("""{"correct":"uploads"}"""), channelContent(root))
+    }
+
+    @Test fun channelButtonMustBelongToTheRequestedChannel() {
+        val header = Json.parseToJsonElement("""{"subscribeButtonRenderer":{"channelId":"$id","subscribed":true}}""")
+        assertEquals(true, channelButton(header, id)?.subscribed)
+        assertNull(channelButton(header, other))
+    }
 }

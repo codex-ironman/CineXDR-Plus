@@ -95,16 +95,17 @@ private fun JsonObject?.text(): String? = this?.s("simpleText") ?: (this?.get("r
 
 /** A page of YouTube's search: its videos and Shorts, and the key to the next page. */
 class YouTubeFound(val videos: List<YouTubeVideo>, val shorts: List<YouTubeVideo>, val next: String?, val endpoint: String = "search",
-    /** YouTube's own word on whether it took the asker as signed in; null where it didn't say. */ val loggedOut: Boolean? = null)
+    /** YouTube's own word on whether it took the asker as signed in; null where it didn't say. */ val loggedOut: Boolean? = null,
+    val channels: List<YouTubeCreator> = emptyList())
 
 /** YouTube's search and, signed in with Google (in Music), the person's own feed and subscriptions, as YouTube's web page asks them. */
 class YouTubeVideos(private val platform: Platform, private val auth: suspend () -> Map<String, String>? = { null }) {
     /** Why the last ask brought nothing: its HTTP code, or what went wrong. */
     var lastError: String? = null; private set
-    private suspend fun ask(endpoint: String, signed: Boolean, body: JsonObjectBuilder.() -> Unit): JsonElement? = try {
+    private suspend fun ask(endpoint: String, signed: Boolean, publicChannel: Boolean = false, body: JsonObjectBuilder.() -> Unit): JsonElement? = try {
         val mine = if (signed) auth() else null
         val subscription = endpoint == "subscription/subscribe"
-        if ((endpoint == "browse" || subscription) && mine == null) throw IllegalStateException(tr("Sign in again"))
+        if (((endpoint == "browse" && !publicChannel) || subscription) && mine == null) throw IllegalStateException(tr("Sign in again"))
         val b = buildJsonObject {
             body()
             putJsonObject("context") { putJsonObject("client") { put("clientName", "WEB"); put("clientVersion", "2.20251208.01.00"); put("hl", platform.language.substringBefore('-').ifEmpty { "en" }); mine?.get("X-Goog-Visitor-Id")?.let { put("visitorData", it) } } }
@@ -119,7 +120,7 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
         lastError = if (a.ok) null else "HTTP ${a.code}"
         println("CineXDR-YT $endpoint signed=${mine != null} -> ${a.code}")
         // The sign-in refused (ended, say): asked again as anyone, so something comes.
-        if (!a.ok && mine != null && endpoint != "browse" && !subscription) ask(endpoint, false, body)
+        if (!a.ok && mine != null && (endpoint != "browse" || publicChannel) && !subscription) ask(endpoint, false, publicChannel, body)
         else if (!a.ok) null else withContext(Dispatchers.Default) { ytLax.parseToJsonElement(a.text) }
     } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -128,7 +129,7 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
     } catch (e: CancellationException) { throw e } catch (t: Throwable) { lastError = t.message ?: t::class.simpleName; null }
 
     /** Only called on a user tap. Never replay this request signed out. */
-    suspend fun subscribe(channel: YouTubeChannel, videoId: String): Boolean {
+    suspend fun subscribe(channel: YouTubeChannel, videoId: String?): Boolean {
         if (!channel.id.validChannelId()) return false
         val result = ask("subscription/subscribe", true) {
             putJsonArray("channelIds") { add(channel.id) }
@@ -136,7 +137,35 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
         } ?: return false
         if (subscriptionConfirmed(result, channel.id)) return true
         // Some responses acknowledge the request without returning the new button state.
+        if (videoId == null) {
+            val response = ask("browse", true, publicChannel = true) { put("browseId", channel.id) }
+            return channelButton(response.o("header"), channel.id)?.subscribed == true
+        }
         return watch(videoId).channel?.let { it.id == channel.id && it.subscribed == true } == true
+    }
+
+    /** Channel uploads are public even when personalized feeds require signing in. */
+    suspend fun uploads(creator: YouTubeCreator, section: UploadSection, token: String? = null): ChannelUploadPage? {
+        val id = creator.id?.takeIf { it.validChannelId() } ?: return null
+        val root = ask("browse", true, publicChannel = true) {
+            if (token == null) { put("browseId", id); put("params", section.params) }
+            else put("continuation", token)
+        } as? JsonObject ?: return null
+        if ("error" in root) return null
+        return withContext(Dispatchers.Default) {
+            val meta = root.o("metadata").o("channelMetadataRenderer")
+            if (meta.s("externalId")?.let { it != id } == true) return@withContext null
+            val avatar = (meta.o("avatar")?.get("thumbnails") as? JsonArray)?.lastOrNull().s("url")
+            val owner = creator.copy(name = meta.s("title") ?: creator.name,
+                avatar = avatar?.let { if (it.startsWith("//")) "https:$it" else it } ?: creator.avatar)
+            val content = if (token == null) channelContent(root) else root
+            val raw = parseVideos(content, "browse")
+            val chosen = if (section == UploadSection.Shorts) raw.shorts + raw.videos else raw.videos
+            val uploads = chosen.distinctBy { it.id }.filter { it.channelId == null || it.channelId == id }.map {
+                it.copy(channelId = id, channel = owner.name, avatar = owner.avatar)
+            }
+            ChannelUploadPage(owner, YouTubeFound(uploads, emptyList(), raw.next, "browse"), channelButton(root["header"], id))
+        }
     }
 
     suspend fun search(query: String): YouTubeFound = read(ask("search", true) { put("query", query) }, "search")
@@ -170,11 +199,18 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
 
     private fun parseVideos(root: JsonElement?, endpoint: String): YouTubeFound {
         root ?: return YouTubeFound(emptyList(), emptyList(), null, endpoint)
+        val channels = ArrayList<YouTubeCreator>()
         val out = ArrayList<YouTubeVideo>(); val shorts = ArrayList<YouTubeVideo>(); var next: String? = null
         fun biggest(t: JsonElement?) = ((t as? JsonObject)?.get("thumbnails") as? JsonArray)?.mapNotNull { it as? JsonObject }?.maxByOrNull { (it["width"] as? JsonPrimitive)?.intOrNull ?: 0 }?.s("url")
         fun walk(x: JsonElement) {
             when (x) {
                 is JsonObject -> {
+                    x.o("channelRenderer")?.let { c ->
+                        val id = c.s("channelId")?.takeIf { it.validChannelId() } ?: return
+                        val avatar = biggest(c.o("thumbnail"))?.let { if (it.startsWith("//")) "https:$it" else it }
+                        channels += YouTubeCreator(id, c.o("title").text() ?: return, avatar, c.o("subscriberCountText").text())
+                        return
+                    }
                     (x.o("videoRenderer") ?: x.o("gridVideoRenderer"))?.let { v ->
                         val id = v.s("videoId") ?: return@let
                         val avatar = v.o("channelThumbnailSupportedRenderers").o("channelThumbnailWithLinkRenderer").o("thumbnail").let(::biggest)
@@ -199,13 +235,18 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
                     }
                     // A video as YouTube's home lays them out now (a lockup): its picture, its channel's face, its lines.
                     x.o("lockupViewModel")?.let { l ->
-                        if (l.s("contentType") != "LOCKUP_CONTENT_TYPE_VIDEO") return
                         val id = l.s("contentId") ?: return
                         val meta = l.o("metadata").o("lockupMetadataViewModel") ?: l.o("metadata").o("lockupMetadataViewModelV2")
                         val title = meta.o("title").s("content") ?: return
                         val rows = ((meta.o("metadata").o("contentMetadataViewModel")?.get("metadataRows")) as? JsonArray).orEmpty().map { row ->
                             ((row as? JsonObject)?.get("metadataParts") as? JsonArray).orEmpty().mapNotNull { it.o("text").s("content") }
                         }
+                        if (l.s("contentType") == "LOCKUP_CONTENT_TYPE_CHANNEL" && id.validChannelId()) {
+                            val images = l.o("contentImage").o("avatarViewModel").o("image")?.get("sources") as? JsonArray
+                            channels += YouTubeCreator(id, title, images?.lastOrNull().s("url"), rows.firstOrNull()?.firstOrNull())
+                            return
+                        }
+                        if (l.s("contentType") != "LOCKUP_CONTENT_TYPE_VIDEO") return
                         val img = l.o("contentImage").o("thumbnailViewModel")
                         val badges = ArrayList<Pair<String, String?>>()
                         fun badge(e: JsonElement) { when (e) { is JsonObject -> { e.o("thumbnailBadgeViewModel")?.let { b -> b.s("text")?.let { badges += it to b.s("badgeStyle") } }; e.values.forEach(::badge) }; is JsonArray -> e.forEach(::badge); else -> {} } }
@@ -240,7 +281,7 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
         walk(root)
         val gone = ((root.o("responseContext").o("mainAppWebResponseContext"))?.get("loggedOut") as? JsonPrimitive)?.booleanOrNull
         println("CineXDR-YT $endpoint: ${out.size} videos, loggedOut=$gone")
-        return YouTubeFound(out.distinctBy { it.id }, shorts.distinctBy { it.id }, next, endpoint, gone)
+        return YouTubeFound(out.distinctBy { it.id }, shorts.distinctBy { it.id }, next, endpoint, gone, channels.distinctBy { it.id })
     }
 }
 
@@ -274,6 +315,7 @@ fun YouTubeScreen(nav: Nav) {
     LaunchedEffect(Unit) { google.warmYouTube() }
     var searching by rememberSaveable { mutableStateOf(false) }
     var videos by remember(asked, google.sessionRevision, store.saved.profile) { mutableStateOf<List<YouTubeVideo>?>(null) }
+    var creators by remember(asked, google.sessionRevision, store.saved.profile) { mutableStateOf(emptyList<YouTubeCreator>()) }
     var shorts by remember(asked, google.sessionRevision, store.saved.profile) { mutableStateOf<List<YouTubeVideo>>(emptyList()) }
     var next by remember(asked, google.sessionRevision, store.saved.profile) { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -323,6 +365,7 @@ fun YouTubeScreen(nav: Nav) {
                     }
                 }
             }
+            creators = if (personal) emptyList() else f.channels
             videos = homeOrder(f.videos)
             shorts = homeOrder(f.shorts)
             next = f.next
@@ -373,6 +416,7 @@ fun YouTubeScreen(nav: Nav) {
                 val before = videos.orEmpty()
                 val combined = (before + homeOrder(f.videos)).distinctBy { it.id }
                 videos = combined
+                if (asked != "@home" && asked != "@subs") creators = (creators + f.channels).distinctBy { it.id }
                 shorts = (shorts + f.shorts).distinctBy { it.id }
                 duplicatePages = if (combined.size == before.size) duplicatePages + 1 else 0
                 next = f.next?.takeIf { duplicatePages < 3 && it !in seen }
@@ -446,6 +490,9 @@ fun YouTubeScreen(nav: Nav) {
                 }
             }
             val list = videos
+            for (creator in creators) item(key = "creator:${creator.id}", span = { GridItemSpan(maxLineSpan) }) {
+                CreatorRow(creator) { nav.push(Screen.ChannelOf(creator)) }
+            }
             feedNote?.let { n -> item(key = "note", span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.padding(horizontal = 12.dp).background(Ink.raised, RoundedCornerShape(12.dp)).padding(12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     Txt(n, type.small, Modifier.weight(1f), 3)
@@ -464,9 +511,9 @@ fun YouTubeScreen(nav: Nav) {
                     }
                 }
             }
-            else if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Txt(tr("Nothing came. Check the internet, or search for something else."), type.body, Modifier.padding(30.dp), 3) }
+            else if (list.isEmpty() && creators.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Txt(tr("Nothing came. Check the internet, or search for something else."), type.body, Modifier.padding(30.dp), 3) }
             else list.forEachIndexed { i, v ->
-                item(key = "video:${v.id}") { VideoCard(v, wide) { nav.push(Screen.YouTubeWatch(v)) } }
+                item(key = "video:${v.id}") { VideoCard(v, wide, { nav.push(Screen.ChannelOf(YouTubeCreator(v.channelId, v.channel.orEmpty(), v.avatar), v.id)) }) { nav.push(Screen.YouTubeWatch(v)) } }
                 // Shorts after the second video, as YouTube puts them.
                 if (i == minOf(1, list.lastIndex) && shorts.isNotEmpty()) item(key = "shorts", span = { GridItemSpan(maxLineSpan) }) { ShortsRow(shorts) { nav.push(Screen.YouTubeWatch(it)) } }
             }
@@ -517,7 +564,7 @@ internal fun Modifier.warmsYouTube(id: String): Modifier {
 }
 
 @Composable
-private fun VideoCard(v: YouTubeVideo, wide: Boolean, onClick: () -> Unit) {
+internal fun VideoCard(v: YouTubeVideo, wide: Boolean, onChannel: (() -> Unit)? = null, onClick: () -> Unit) {
     val type = LocalType.current
     Column(Modifier.fillMaxWidth().warmsYouTube(v.id).pressable(if (wide) 14.dp else 0.dp, onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16 / 9f)) {
@@ -527,11 +574,11 @@ private fun VideoCard(v: YouTubeVideo, wide: Boolean, onClick: () -> Unit) {
                 .background(if (v.live) Color(0xFFCC0000) else Color.Black.copy(alpha = .8f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
         }
         Row(Modifier.fillMaxWidth().padding(start = if (wide) 0.dp else 12.dp, end = 12.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (v.avatar != null) Poster(Title(v.channel ?: "", v.avatar, YOUTUBE, v.avatar), 36.dp, 36.dp, Modifier, v.avatar, 18.dp)
-            else Box(Modifier.size(36.dp).background(Ink.raised, CircleShape), Alignment.Center) { Txt(v.channel?.take(1).orEmpty(), type.label) }
+            val link = if (onChannel != null) Modifier.pressable(18.dp, onClick = onChannel) else Modifier
+            Box(link) { ChannelAvatar(v.channel.orEmpty(), v.avatar, 36.dp) }
             Column(Modifier.weight(1f)) {
                 Txt(v.title, type.label.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 2)
-                Txt(listOfNotNull(v.channel, v.views, v.ago).joinToString(" · "), type.small.copy(color = Ink.mute, fontSize = 12.sp), Modifier.padding(top = 3.dp), maxLines = 2)
+                Txt(listOfNotNull(v.channel, v.views, v.ago).joinToString(" · "), type.small.copy(color = Ink.mute, fontSize = 12.sp), Modifier.then(if (onChannel != null) Modifier.pressable(6.dp, onClick = onChannel) else Modifier).padding(top = 3.dp, bottom = 5.dp), maxLines = 2)
             }
         }
     }

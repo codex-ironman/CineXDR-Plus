@@ -81,7 +81,8 @@ fun dubTag(dub: List<String>?): String? = listOfNotNull("DUB".takeIf { dub?.cont
 
 @Serializable @Immutable data class Row(val name: String, val items: List<Title>, val section: String? = null, val more: Boolean = false)
 
-@Immutable data class Episode(val name: String?, val season: Int?, val number: Int?, val data: String, val poster: String?, val plot: String?, val dub: String?) {
+@Immutable data class Episode(val name: String?, val season: Int?, val number: Int?, val data: String, val poster: String?, val plot: String?, val dub: String?,
+    val rating: Double? = null, val aired: String? = null, val minutes: Int? = null) {
     val label get() = name?.takeIf { it.isNotBlank() } ?: number?.let { tr("Episode {1}", it) } ?: tr("Play")
 }
 
@@ -99,6 +100,7 @@ fun dubTag(dub: List<String>?): String? = listOfNotNull("DUB".takeIf { dub?.cont
     val rating: String? = null, val logo: String? = null,
     /** Its trailers where its source names them: YouTube's pages, or videos' own addresses. */
     val trailers: List<String> = emptyList(),
+    val tvMazeUrl: String? = null,
 ) {
     /** The source says it is over, and announces nothing more. */
     val ended get() = status == "Completed" && !airsNext

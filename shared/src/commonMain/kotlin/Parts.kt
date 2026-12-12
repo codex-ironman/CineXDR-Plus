@@ -230,7 +230,7 @@ private val arrivals = kotlinx.coroutines.sync.Mutex()
  * layer per card, which is most of a frame on a small box. Loading is read while drawing, so a picture arriving composes nothing.
  */
 @Composable
-fun Poster(t: Title, w: Dp, h: Dp, modifier: Modifier = Modifier, url: String? = t.poster, radius: Dp = 10.dp) {
+fun Poster(t: Title, w: Dp, h: Dp, modifier: Modifier = Modifier, url: String? = t.poster, radius: Dp = 10.dp, fallbackUrl: String? = null) {
     val context = LocalPlatformContext.current
     val density = LocalDensity.current
     // The picture, and the size it was fitted to.
@@ -241,13 +241,19 @@ fun Poster(t: Title, w: Dp, h: Dp, modifier: Modifier = Modifier, url: String? =
     val store = LocalStore.current
     val pw = with(density) { w.toPx() }; val ph = with(density) { h.toPx() }
     // A window that grows or shrinks changes them, too.
-    LaunchedEffect(url, pw, ph) {
+    LaunchedEffect(url, pw, ph, fallbackUrl) {
         if (url == null) return@LaunchedEffect
         if (shown.value != null) delay(180)
         val request = ImageRequest.Builder(context).poster(t, url).size(pw.toInt(), ph.toInt()).scale(Scale.FILL).lean().build()
         // A site that turns away many pictures at once often gives one a moment later: one more try.
         val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult
-            ?: run { delay(3_000); SingletonImageLoader.get(context).execute(request) as? SuccessResult }
+            ?: run {
+                // An add-on can advertise a still before it has been published.
+                val alternative = if (fallbackUrl != null && fallbackUrl != url)
+                    ImageRequest.Builder(context).poster(t, fallbackUrl).size(pw.toInt(), ph.toInt()).scale(Scale.FILL).lean().build()
+                else { delay(3_000); request }
+                SingletonImageLoader.get(context).execute(alternative) as? SuccessResult
+            }
             ?: run { if (shown.value == null) missing.value = true; return@LaunchedEffect }
         missing.value = false
         val image = result.image

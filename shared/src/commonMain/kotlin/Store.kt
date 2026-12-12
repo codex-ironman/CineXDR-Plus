@@ -451,10 +451,17 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
         // The add-on that listed it first; another may know the title better than one that only lists.
         val own = saved.addons.filter { a -> source(t.source)?.addon == a.base }
         val from = (own + addonsOn).distinct().filter { it.gives("meta", type, id) }
-        for (a in from) runCatching { parseMeta(platform.fetch("${a.base}/meta/${enc(type)}/${enc(id)}.json"), t) }.getOrNull()?.let { return@withContext it }
+        var partial: Details? = null
+        for (a in from) {
+            val details = try { parseMeta(platform.fetch("${a.base}/meta/${enc(type)}/${enc(id)}.json"), t) }
+                catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: continue
+            if (type != "series" || details.episodes.isNotEmpty()) return@withContext details
+            // A catalogue may return only the series poster. Another installed metadata add-on can supply the episodes.
+            if (partial == null) partial = details
+        }
         // An add-on with streams alone knows nothing of the title: Cinemeta does, by its IMDb id.
         if (id.startsWith("tt") && from.none { "cinemeta" in it.base }) runCatching { parseMeta(platform.fetch("https://v3-cinemeta.strem.io/meta/${enc(type)}/${enc(id)}.json"), t) }.getOrNull()?.let { return@withContext it }
-        Details(t, null, null, emptyList(), null, t.url, emptyList(), emptyList(), ids = Regex("^tt\\d+").find(id)?.let { mapOf("imdb" to it.value) }.orEmpty())
+        partial ?: Details(t, null, null, emptyList(), null, t.url, emptyList(), emptyList(), ids = Regex("^tt\\d+").find(id)?.let { mapOf("imdb" to it.value) }.orEmpty())
     }
     /** An add-on's answer: its streams, or a subtitle add-on's subtitles; [refused] where it would not answer (401, 403). */
     private class AddonAnswer(val name: String, val got: AddonStreams?, val subtitles: List<Subtitle>, val refused: Boolean)

@@ -38,6 +38,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -307,6 +308,14 @@ fun DetailsScreen(screen: Screen.DetailsOf, nav: Nav) {
         if (screen.details == null) try { screen.details = store.details(start) } catch (e: CancellationException) { throw e } catch (t: Throwable) { store.checkClock(); error = t.message ?: tr("Could not open this title") }
     }
     val d = screen.details
+    val stremioSeries = remember(start.key) { start.url.startsWith("series|") && store.source(start.source)?.addon != null }
+    LaunchedEffect(d, stremioSeries) {
+        if (stremioSeries && d != null && d.tvMazeUrl == null && d.episodes.isNotEmpty() &&
+            (d.cast.any { it.picture == null } || d.episodes.any { it.rating == null || it.poster == null || it.plot == null || it.aired == null || it.minutes == null })) {
+            val filled = d.moreEpisodeInfo(store.platform)
+            if (screen.details === d) screen.details = filled
+        }
+    }
     // Which title it is, ready for the player's skips.
     val reading = start.read; val novel = start.type == NovelParts.KIND
     // Its trailer, looked for at once rather than once its details are there.
@@ -331,9 +340,9 @@ fun DetailsScreen(screen: Screen.DetailsOf, nav: Nav) {
     val group = screen.group ?: remember(d) { d?.episodes?.firstOrNull { it.data == progress?.data }?.let { Pair(it.season, it.dub) } ?: groups.keys.firstOrNull() }
     val episodes = groups[group].orEmpty()
     val looks = store.looks(start)
-    val pictured = remember(episodes, looks) { looks != null && episodes.any { looks.of(it)?.picture != null } }
+    val pictured = stremioSeries || remember(episodes, looks) { looks != null && episodes.any { looks.of(it)?.picture != null } }
     val dense = remember(episodes, pictured) { !pictured && numbersOnly(episodes) }
-    val columns = if (dense) (if (wide) 10 else 5) else if (wide) 3 else 1
+    val columns = if (dense) (if (wide) 10 else 5) else if (wide && stremioSeries) 2 else if (wide) 3 else 1
     val ordered = remember(episodes, screen.newest) { if (screen.newest) episodes.asReversed() else episodes }
     val pages = remember(ordered, dense) { pagesOf(ordered, if (!dense) 30 else if (ordered.size > 500) 100 else 50) }
     val page = (if (screen.page >= 0) screen.page else remember(pages) { pages.indexOfFirst { p -> p.any { it.data == progress?.data } } }).coerceIn(0, pages.size - 1)
@@ -518,10 +527,12 @@ fun DetailsScreen(screen: Screen.DetailsOf, nav: Nav) {
         if (episodes.isNotEmpty()) items(lines.size, key = { lines[it][0].data }, contentType = { if (dense) 6 else 5 }) { n ->
             val line = lines[n]
             Row(Modifier.padding(horizontal = edge, vertical = 5.dp), Arrangement.spacedBy(10.dp)) {
-                for (e in line) EpisodeTile(start, e, dense, if (pictured) looks?.of(e) ?: EpisodeLook(null, null, null) else null, if (store.platform.isTv || novel) null else ({ val k = store.downloads.of(start, e.data); if (k == null) keep(t.copy(url = start.url), listOf(e), false, d?.background ?: t.poster) else downloadSheet(store, nav, k) }), progress?.data == e.data, Modifier.weight(1f).then(if (screen.opened == e.data) Modifier.focusRequester(tile) else Modifier).found(lit == e.data), marks[e.id] ?: 0f, {
+                for (e in line) EpisodeTile(start, e, dense, stremioSeries, d?.background ?: t.poster, if (pictured) looks?.of(e) ?: EpisodeLook(null, null, null) else null, if (store.platform.isTv || novel) null else ({ val k = store.downloads.of(start, e.data); if (k == null) keep(t.copy(url = start.url), listOf(e), false, d?.background ?: t.poster) else downloadSheet(store, nav, k) }), progress?.data == e.data, Modifier.weight(1f).then(if (screen.opened == e.data) Modifier.focusRequester(tile) else Modifier).found(lit == e.data), marks[e.id] ?: 0f, {
                     screen.opened = e.data
                     val seen = marks[e.id] == 1f; val line = queue(d!!.episodes, e); val before = line.take(line.indexOf(e) + 1)
-                    nav.sheet = Sheet(e.full(), e.plot ?: looks?.of(e)?.plot, listOfNotNull(
+                    val plot = e.plot ?: looks?.of(e)?.plot
+                    val note = if (stremioSeries) listOfNotNull(e.facts().ifBlank { null }, plot).joinToString("\n\n").ifEmpty { null } else plot
+                    nav.sheet = Sheet(e.full(), note, listOfNotNull(
                         (if (reading) tr("Read") else tr("Play")) to { playAt(e) },
                         (if (reading) (if (seen) tr("Mark as not read") else tr("Mark as read")) else if (seen) tr("Mark as not watched") else tr("Mark as watched")) to { store.setWatched(start, listOf(e), !seen) },
                         if (before.size > 1) (if (reading) tr("Mark all up to here as read") else tr("Mark all up to here as watched")) to { store.setWatched(start, before, true) } else null,
@@ -529,6 +540,12 @@ fun DetailsScreen(screen: Screen.DetailsOf, nav: Nav) {
                     ))
                 }) { playAt(e) }
                 repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        d?.tvMazeUrl?.let { url ->
+            item(key = "episode source") {
+                Txt("TVmaze  ·  CC BY-SA", type.small.copy(color = Ink.mute),
+                    Modifier.padding(horizontal = edge).pressable(10.dp) { store.platform.openPage(url) }.padding(vertical = 12.dp))
             }
         }
         if (found != null && found.isEmpty()) item(key = "none found") { Txt(tr("Nothing found"), type.small, Modifier.padding(horizontal = edge, vertical = 10.dp)) }
@@ -566,12 +583,42 @@ private fun Modifier.found(on: Boolean): Modifier {
 }
 
 @Composable
-private fun EpisodeTile(of: Title, e: Episode, dense: Boolean, /** Its picture and name from TMDB, where the list has pictures. */ look: EpisodeLook?, onKeep: (() -> Unit)?, current: Boolean, modifier: Modifier, mark: Float, onLong: () -> Unit, onClick: () -> Unit) {
+private fun EpisodeTile(of: Title, e: Episode, dense: Boolean, rich: Boolean, seriesArt: String?, /** Its picture and name from TMDB, where the list has pictures. */ look: EpisodeLook?, onKeep: (() -> Unit)?, current: Boolean, modifier: Modifier, mark: Float, onLong: () -> Unit, onClick: () -> Unit) {
     val type = LocalType.current
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
     val seen = mark >= 1f
     // A thin line for how far; watched ones step back and carry a tick.
     val far = if (mark > 0f && !seen) Modifier.drawBehind { drawRoundRect(Ink.pandan, androidx.compose.ui.geometry.Offset(14.dp.toPx(), size.height - 7.dp.toPx()), androidx.compose.ui.geometry.Size((size.width - 28.dp.toPx()) * mark, 3.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())) } else Modifier
+    if (rich) {
+        val image = e.poster ?: look?.picture
+        val plot = e.plot ?: look?.plot
+        Column(modifier.pressable(14.dp, onLong = onLong, onClick = onClick).background(Ink.raised, shape).then(far).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Box {
+                    Poster(of.copy(name = e.label, posterHeaders = null), 110.dp, 62.dp, url = image ?: seriesArt,
+                        fallbackUrl = look?.picture?.takeUnless { it == image } ?: seriesArt)
+                    if (current || seen) Box(Modifier.align(Alignment.BottomStart).padding(4.dp).size(21.dp).background(Ink.pandan, CircleShape),
+                        Alignment.Center) { Icon(if (current) Icons.play else Icons.check, 12.dp, Ink.on) }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Txt(e.code(), type.small.copy(color = Ink.mute, fontSize = 12.sp))
+                        e.rating?.let { Txt("★ " + it.oneDecimal(), type.small.copy(color = Ink.pandan, fontSize = 12.sp)) }
+                    }
+                    Txt(lookName(of, e, look), type.label.copy(color = if (seen) Ink.mute else Ink.ivory), maxLines = 2)
+                    val info = e.dateAndTime()
+                    if (info.isNotEmpty()) Txt(info, type.small.copy(color = Ink.mute, fontSize = 12.sp), maxLines = 2)
+                }
+                if (onKeep == null) KeptMark(of, e) else Box(Modifier.size(40.dp).pressable(20.dp, onClick = onKeep), Alignment.Center) {
+                    if (LocalStore.current.downloads.of(of, e.data) != null) KeptMark(of, e) else Icon(Icons.download, 17.dp, Ink.mute)
+                }
+            }
+            if (!plot.isNullOrBlank()) Txt(plot, type.small.copy(color = Ink.ivory.copy(alpha = .75f), fontSize = 13.sp, lineHeight = 18.sp),
+                Modifier.padding(horizontal = 2.dp, vertical = 2.dp), maxLines = 3)
+        }
+        return
+    }
     if (dense) Box(modifier.pressable(14.dp, onLong = onLong, onClick = onClick).background(if (current) Ink.pandan else Ink.raised, shape).then(far).height(50.dp), Alignment.Center) {
         Txt("${e.number}", type.row.copy(color = if (current) Ink.on else if (seen) Ink.mute else Ink.ivory))
         if (seen && !current) Icon(Icons.check, 12.dp, Ink.pandan, Modifier.align(Alignment.TopEnd).padding(5.dp))

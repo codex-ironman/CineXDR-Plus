@@ -67,16 +67,26 @@ fun parseMetas(text: String, source: String): List<Title> = runCatching {
 fun parseMeta(text: String, t: Title): Details? = runCatching {
     val m = lax.parseToJsonElement(text).jsonObject["meta"]!!.jsonObject
     val type = t.url.substringBefore('|'); val id = t.url.substringAfter('|')
-    val episodes = m.list("videos").map { it.jsonObject }.mapNotNull { v ->
-        Episode(v.s("title") ?: v.s("name"), v.whole("season"), v.whole("episode") ?: v.whole("number"), type + "|" + (v.s("id") ?: return@mapNotNull null), v.s("thumbnail"), v.s("overview") ?: v.s("description"), null)
+    val episodes = m.list("videos").filterIsInstance<JsonObject>().mapNotNull { v ->
+        val videoId = v.s("id") ?: return@mapNotNull null
+        val parts = videoId.takeIf { it.startsWith("$id:") }?.split(':')
+        val image = listOf("thumbnail", "still", "image", "poster").firstNotNullOfOrNull { key ->
+            (v.s(key) ?: (v[key] as? JsonObject)?.s("url"))?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        }
+        Episode(v.s("title") ?: v.s("name"), v.whole("season") ?: parts?.getOrNull(1)?.toIntOrNull(),
+            v.whole("episode") ?: v.whole("number") ?: parts?.getOrNull(2)?.toIntOrNull(), "$type|$videoId",
+            image, (v.s("overview") ?: v.s("description") ?: v.s("plot"))?.let(::plainLabel), null,
+            v.episodeScore(), (v.s("released") ?: v.s("firstAired") ?: v.s("airDate"))?.let(::episodeDate),
+            episodeMinutes(v.s("runtime") ?: v.s("durationMinutes")))
     // Season 0 is the extras: after the story.
     }.sortedWith(compareBy({ if ((it.season ?: 1) == 0) Int.MAX_VALUE else it.season ?: 1 }, { it.number ?: 0 }))
     Details(
         t.copy(name = m.s("name") ?: t.name, poster = m.s("poster") ?: t.poster, year = m.s("releaseInfo")?.take(4)?.toIntOrNull() ?: t.year, score = m.s("imdbRating")?.toDoubleOrNull() ?: t.score),
-        m.s("description"), m.s("background"), m.words("genres").ifEmpty { m.words("genre") }, Regex("\\d+").find(m.s("runtime").orEmpty())?.value?.toIntOrNull(),
+        m.s("description"), m.s("background"), m.words("genres").ifEmpty { m.words("genre") }, episodeMinutes(m.s("runtime")),
         if (episodes.isEmpty()) t.url else null, episodes, emptyList(), castOf(m),
         when (m.s("status")?.lowercase()) { "ended", "canceled", "cancelled" -> "Completed"; "continuing", "returning series" -> "Ongoing"; else -> null },
         ids = Regex("^tt\\d+").find(m.s("imdb_id") ?: id)?.let { mapOf("imdb" to it.value) }.orEmpty() + listOfNotNull(m.whole("moviedb_id")?.let { "tmdb" to it.toString() }),
+        rating = m.s("contentRating") ?: m.s("ageRating"),
         logo = m.s("logo")?.takeIf { it.startsWith("http") },
         trailers = (m.list("trailerStreams").mapNotNull { (it as? JsonObject)?.s("ytId") } + m.list("trailers").mapNotNull { (it as? JsonObject)?.takeIf { t -> t.s("type") != "Clip" }?.s("source") })
             .filter { Regex("[\\w-]{11}").matches(it) }.distinct().map { "https://www.youtube.com/watch?v=$it" },
