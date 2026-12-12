@@ -71,27 +71,32 @@ private fun JsonElement?.s(k: String): String? = ((this as? JsonObject)?.get(k) 
 private fun JsonObject?.text(): String? = this?.s("simpleText") ?: (this?.get("runs") as? JsonArray)?.joinToString("") { it.s("text").orEmpty() }?.ifEmpty { null }
 
 /** A page of YouTube's search: its videos and Shorts, and the key to the next page. */
-class YouTubeFound(val videos: List<YouTubeVideo>, val shorts: List<YouTubeVideo>, val next: String?, val endpoint: String = "search")
+class YouTubeFound(val videos: List<YouTubeVideo>, val shorts: List<YouTubeVideo>, val next: String?, val endpoint: String = "search",
+    /** YouTube's own word on whether it took the asker as signed in; null where it didn't say. */ val loggedOut: Boolean? = null)
 
 /** YouTube's search and, signed in with Google (in Music), the person's own feed and subscriptions, as YouTube's web page asks them. */
 class YouTubeVideos(private val platform: Platform, private val auth: suspend () -> Map<String, String>? = { null }) {
+    /** Why the last ask brought nothing: its HTTP code, or what went wrong. */
+    var lastError: String? = null; private set
     private suspend fun ask(endpoint: String, signed: Boolean, body: JsonObjectBuilder.() -> Unit): JsonElement? = try {
         val b = buildJsonObject {
             body()
-            putJsonObject("context") { putJsonObject("client") { put("clientName", "WEB"); put("clientVersion", "2.20250101.00.00"); put("hl", platform.language.substringBefore('-').ifEmpty { "en" }); put("gl", "IN") } }
+            putJsonObject("context") { putJsonObject("client") { put("clientName", "WEB"); put("clientVersion", "2.20251208.01.00"); put("hl", platform.language.substringBefore('-').ifEmpty { "en" }); put("gl", "IN") } }
         }.toString()
         val mine = if (signed) auth() else null
         val headers = buildMap {
             put("Content-Type", "application/json"); put("Origin", "https://www.youtube.com"); put("Referer", "https://www.youtube.com/")
-            put("X-YouTube-Client-Name", "1"); put("X-YouTube-Client-Version", "2.20250101.00.00")
-            put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+            put("X-YouTube-Client-Name", "1"); put("X-YouTube-Client-Version", "2.20251208.01.00")
+            put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36")
             mine?.let { putAll(it) }
         }
         val a = withTimeout(20_000) { platform.send("https://www.youtube.com/youtubei/v1/$endpoint?prettyPrint=false", headers, b) }
+        lastError = if (a.ok) null else "HTTP ${a.code}"
+        println("CineXDR-YT $endpoint signed=${mine != null} -> ${a.code}")
         // The sign-in refused (ended, say): asked again as anyone, so something comes.
         if (!a.ok && mine != null && endpoint != "browse") ask(endpoint, false, body)
         else if (!a.ok) null else withContext(Dispatchers.Default) { ytLax.parseToJsonElement(a.text) }
-    } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+    } catch (e: CancellationException) { throw e } catch (t: Throwable) { lastError = t.message ?: t::class.simpleName; null }
 
     suspend fun search(query: String): YouTubeFound = read(ask("search", true) { put("query", query) }, "search")
     /** The person's own: YouTube's home (recommended for them) or their subscriptions' newest; empty when not signed in. */
@@ -184,7 +189,9 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
             }
         }
         walk(root)
-        return YouTubeFound(out.distinctBy { it.id }, shorts.distinctBy { it.id }, next, endpoint)
+        val gone = ((root.o("responseContext").o("mainAppWebResponseContext"))?.get("loggedOut") as? JsonPrimitive)?.booleanOrNull
+        println("CineXDR-YT $endpoint: ${out.size} videos, loggedOut=$gone")
+        return YouTubeFound(out.distinctBy { it.id }, shorts.distinctBy { it.id }, next, endpoint, gone)
     }
 }
 
@@ -206,6 +213,8 @@ fun YouTubeScreen(nav: Nav) {
     var topic by rememberSaveable { mutableStateOf(topics.first().first) }
     LaunchedEffect(mine) { if (mine && topic == youTubeTopics.first().first) { topic = topics.first().first; asked = topics.first().second } }
     var endpoint by remember { mutableStateOf("search") }
+    var feedNote by remember { mutableStateOf<String?>(null) }
+    var again by remember { mutableIntStateOf(0) }
     // Reads whether the person is signed in, and their picture.
     LaunchedEffect(Unit) { runCatching { google.loadAccount() } }
     LaunchedEffect(Unit) { google.warmYouTube() }
@@ -214,10 +223,15 @@ fun YouTubeScreen(nav: Nav) {
     var shorts by remember { mutableStateOf<List<YouTubeVideo>>(emptyList()) }
     var next by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
-    LaunchedEffect(asked) {
-        videos = null; shorts = emptyList()
+    LaunchedEffect(asked, again) {
+        videos = null; shorts = emptyList(); feedNote = null
         var f = when (asked) { "@home" -> yt.feed("FEwhat_to_watch"); "@subs" -> yt.feed("FEsubscriptions"); else -> yt.search(asked) }
-        // The feed came empty (the sign-in ended, say): what anyone is shown instead.
+        // Not the person's own: said plainly (YouTube didn't take the sign-in, or its feed couldn't be read), then what anyone is shown.
+        if (asked.startsWith("@")) feedNote = when {
+            f.loggedOut == true -> tr("YouTube didn't accept your Google sign-in, so this isn't your own feed. Sign out and sign in again.")
+            f.videos.isEmpty() -> tr("Your feed couldn't be read ({1}): popular videos instead.", yt.lastError ?: tr("empty"))
+            else -> null
+        }
         if (f.videos.isEmpty() && asked.startsWith("@")) f = yt.search(youTubeTopics.first().second)
         videos = f.videos; shorts = f.shorts; next = f.next; endpoint = f.endpoint
     }
@@ -255,6 +269,12 @@ fun YouTubeScreen(nav: Nav) {
             }
         }
         val list = videos
+        feedNote?.let { n -> item(key = "note", span = { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.padding(horizontal = 12.dp).background(Ink.raised, RoundedCornerShape(12.dp)).padding(12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Txt(n, type.small, Modifier.weight(1f), 3)
+                if (n.contains("sign", true)) Box(Modifier.pressable(14.dp) { scope.launch { google.signOut(); if (google.signIn()) again++ } }.background(Ink.pandan, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) { Txt(tr("Sign in again"), type.small.copy(color = Ink.on)) }
+            }
+        } }
         if (list == null) items(6) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16 / 9f).background(Ink.raised, RoundedCornerShape(if (wide) 14.dp else 0.dp)))
             Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Box(Modifier.size(36.dp).background(Ink.raised, CircleShape)); Box(Modifier.weight(1f).height(36.dp).background(Ink.raised, RoundedCornerShape(6.dp))) }
