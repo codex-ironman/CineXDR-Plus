@@ -453,21 +453,38 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
     private val quickAsking = HashMap<String, kotlinx.coroutines.Deferred<Streams?>>()
     private val quickScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
 
+    /** YouTube's visionOS app, as OpenTubeX asks (AGPL-3.0, its idea, our code): direct files, no PO token, no player script. */
+    private val VISION = App("VISIONOS", "1.02", "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15") {
+        put("deviceMake", "Apple"); put("deviceModel", "RealityDevice17,1"); put("platform", "MOBILE"); put("osName", "visionOS"); put("osVersion", "26.5.23O471")
+        put("userAgent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15")
+    }
+    /** A visitor's id, as YouTube gives one: some of its apps want one with each ask. */
+    private suspend fun visitorId(): String? {
+        visitor?.let { return it }
+        return try {
+            val body = buildJsonObject { putJsonObject("context") { putJsonObject("client") { put("clientName", "WEB"); put("clientVersion", "2.20250101.00.00"); put("hl", "en") } } }.toString()
+            val a = withTimeout(6_000) { platform.send("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false", mapOf("Content-Type" to "application/json"), body) }
+            ytLax.parseToJsonElement(a.text).jsonObject.o("responseContext").s("visitorData")?.also { visitor = it }
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+    }
     private suspend fun askQuick(videoId: String): Streams? {
-        val app = VR
+        val app = VISION
+        val vid = visitorId()
         val body = buildJsonObject {
             put("videoId", videoId); put("contentCheckOk", true); put("racyCheckOk", true)
-            putJsonObject("context") { putJsonObject("client") { put("clientName", app.name); put("clientVersion", app.version); put("hl", platform.language.substringBefore('-').ifEmpty { "en" }); visitor?.let { put("visitorData", it) }; app.extra(this) } }
+            putJsonObject("context") { putJsonObject("client") { put("clientName", app.name); put("clientVersion", app.version); put("hl", platform.language.substringBefore('-').ifEmpty { "en" }); vid?.let { put("visitorData", it) }; app.extra(this) } }
         }.toString()
-        val a = withTimeout(10_000) { platform.send("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", mapOf("Content-Type" to "application/json", "User-Agent" to app.agent), body) }
+        val heads = buildMap { put("Content-Type", "application/json"); put("User-Agent", app.agent); put("X-Youtube-Client-Name", "101"); put("X-Youtube-Client-Version", app.version); vid?.let { put("X-Goog-Visitor-Id", it) } }
+        val a = withTimeout(10_000) { platform.send("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", heads, body) }
         val o = ytLax.parseToJsonElement(a.text).jsonObject
         if (o.o("playabilityStatus").s("status") != "OK") return null
+        // Live and upcoming ones, and any without plain files, are NewPipe's.
+        if (o.o("videoDetails")?.let { d -> listOf("isLive", "isUpcoming", "isPostLiveDvr").any { (d[it] as? JsonPrimitive)?.booleanOrNull == true } } == true) return null
         val data = o.o("streamingData") ?: return null
         val subs = o.o("captions").o("playerCaptionsTracklistRenderer").a("captionTracks").orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { c ->
             val u = c.s("baseUrl") ?: return@mapNotNull null
             Subtitle((c.o("name")?.let { n -> n.s("simpleText") ?: n.a("runs")?.joinToString("") { (it as? JsonObject)?.s("text").orEmpty() } } ?: c.s("languageCode") ?: "Subtitles"), (if (u.startsWith("/")) "https://www.youtube.com$u" else u) + "&fmt=vtt")
         }
-        data.s("hlsManifestUrl")?.let { return Streams(listOf(Stream("YouTube " + tr("Live"), it, 1080, "M3U8", emptyMap(), false, from = "YouTube")), subs) }
         val formats = data.a("adaptiveFormats").orEmpty().mapNotNull { it as? JsonObject }.filter { it.s("url") != null }
         fun int(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.intOrNull ?: 0
         // Each language's sound (dubbed videos), its own first; the best of each, m4a before webm.
@@ -484,7 +501,7 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
         // One file a size: the steadiest (mp4) where there is one, the most frames.
         val videos = formats.filter { it.s("mimeType")?.startsWith("video/") == true && int(it, "height") > 0 }
             .groupBy { minOf(int(it, "height"), int(it, "width").takeIf { w -> w > 0 } ?: int(it, "height")) }
-            .mapNotNull { (h, l) -> l.maxByOrNull { (if (it.s("mimeType")?.contains("avc1") == true) 2_000_000_000 else if (it.s("mimeType")?.contains("mp4") == true) 1_000_000_000 else 0) + int(it, "fps") * 1_000_000 + int(it, "bitrate") / 1000 }?.let { h to it } }
+            .mapNotNull { (h, l) -> l.maxByOrNull { (if (it.s("mimeType")?.contains("avc1") == true) 2_000_000_000 else if (it.s("mimeType")?.contains("vp9") == true) 1_000_000_000 else 0) + int(it, "fps") * 1_000_000 + int(it, "bitrate") / 1000 }?.let { h to it } }
             .sortedByDescending { it.first }
             .map { (h, f) -> Stream("YouTube ${h}p" + if (int(f, "fps") > 30) "${int(f, "fps")}" else "", f.s("url")!!, h, "VIDEO", youTubeStreamHeaders(f.s("url")!!), false, audio = audio, from = "YouTube") }
         if (videos.isEmpty()) return null
@@ -551,6 +568,8 @@ fun youTubeStreamHeaders(url: String): Map<String, String> {
     val c = Regex("[?&]c=([A-Z_0-9]+)").find(url)?.groupValues?.get(1).orEmpty()
     return when {
         c == "ANDROID_VR" -> mapOf("User-Agent" to "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip")
+        c == "VISIONOS" -> mapOf("User-Agent" to "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+            "Origin" to "https://www.youtube.com", "Referer" to "https://www.youtube.com/")
         c == "IOS" -> mapOf("User-Agent" to "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)")
         c.startsWith("ANDROID") -> mapOf("User-Agent" to "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip")
         else -> mapOf("User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",

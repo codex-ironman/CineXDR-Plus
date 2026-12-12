@@ -50,7 +50,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     }
     LaunchedEffect(v.id) { about = runCatching { yt.watch(v.id) }.getOrNull() }
     // What plays next is asked for while this one plays: it opens at once.
-    LaunchedEffect(about, player.playing) { if (player.playing) about?.related?.take(1)?.forEach { store.platform.youTubeWarm(it.id) } }
+    LaunchedEffect(about, player.playing) { if (player.playing) about?.related?.take(2)?.forEach { google.warmVideo(it.id) } }
     LaunchedEffect(v.id) {
         val got = runCatching { store.streams(t, t.url) }.getOrNull()
         if (got == null || got.links.isEmpty()) { error = tr("This video can't be played now"); return@LaunchedEffect }
@@ -68,10 +68,13 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
         val l = streams ?: return@LaunchedEffect
         val from = player.positionMs
         fails++
-        if (!others && (fails >= 2 || at + 1 >= l.links.size)) {
+        if (!others && (fails >= 1 || at + 1 >= l.links.size)) {
             others = true; error = null
             val more = buildList {
-                runCatching { google.quickVideo(v.id) }.getOrNull()?.links?.let { addAll(youTubeOrder(it, store.prefs.ytQuality)) }
+                // The other way to the one that failed: NewPipe's where visionOS's failed, else visionOS's.
+                val vision = l.links.getOrNull(at)?.url?.contains("c=VISIONOS") == true
+                if (vision) runCatching { store.platform.youTube(v.id) }.getOrNull()?.videos?.let { addAll(youTubeOrder(it, store.prefs.ytQuality)) }
+                else runCatching { google.quickVideo(v.id) }.getOrNull()?.links?.let { addAll(youTubeOrder(it, store.prefs.ytQuality)) }
                 runCatching { store.platform.youTubeVideo(v.id, store.prefs.ytQuality.coerceAtLeast(360), google.cookieNow()) }.getOrNull()?.let { (vid, a) ->
                     add(Stream("YouTube " + tr("HD (other way)"), vid.url, store.prefs.ytQuality, "VIDEO", vid.headers, false, audio = a?.let { listOf(AudioFile(tr("Original"), it.url)) }.orEmpty(), from = "YouTube"))
                 }

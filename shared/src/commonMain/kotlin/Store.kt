@@ -1082,7 +1082,7 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
     private suspend fun find(t: Title, data: String, own: Boolean = true, heard: ((Stream?, Subtitle?) -> Unit)? = null, quick: Boolean = false): Streams {
         worked.load()
         if (t.source == DIRECT || t.source == LIVE) return directStreams(data)
-        if (t.source == YOUTUBE) return youTubeStreams(platform, trailers, data)
+        if (t.source == YOUTUBE) return youTubeStreams(platform, trailers, data) { music.sources.youtube.quickVideo(it) }
         if (t.trailer) {
             trailerJust?.takeIf { it.first == data && platform.now() - it.second < 60_000 }?.let { trailerJust = null; return it.third }
             return trailers.streams(data)

@@ -271,8 +271,8 @@ fun YouTubeScreen(nav: Nav) {
 /** As a finger comes down on a video its streams are asked for, so its page plays at once. */
 @Composable
 internal fun Modifier.warmsYouTube(id: String): Modifier {
-    val p = LocalStore.current.platform
-    return pointerInput(id) { awaitEachGesture { awaitFirstDown(false, androidx.compose.ui.input.pointer.PointerEventPass.Initial); p.youTubeWarm(id) } }
+    val yt = LocalStore.current.music.sources.youtube
+    return pointerInput(id) { awaitEachGesture { awaitFirstDown(false, androidx.compose.ui.input.pointer.PointerEventPass.Initial); yt.warmVideo(id) } }
 }
 
 @Composable
