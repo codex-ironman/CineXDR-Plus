@@ -78,6 +78,8 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
     private fun sapisid(c: String): String? = c.split(';').map { it.trim() }.firstNotNullOfOrNull { kv ->
         val n = kv.substringBefore('='); if (n == "SAPISID" || n == "__Secure-3PAPISID") kv.substringAfter('=').ifEmpty { null } else null
     }
+    /** The Google sign-in's cookie, if any (read once). */
+    suspend fun cookieNow(): String? = cookie()
     /** What YouTube's own site is asked with for the same Google account (its feed of recommendations); null when not signed in. */
     suspend fun youTubeAuth(): Map<String, String>? {
         val c = cookie() ?: return null

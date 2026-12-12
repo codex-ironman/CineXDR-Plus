@@ -59,7 +59,27 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
         open(list, 0, store.progress(t)?.positionMs?.takeIf { it > 0 } ?: 0)
     }
     // One that won't play: the next size.
-    LaunchedEffect(player.failure) { val f = player.failure ?: return@LaunchedEffect; val l = streams ?: return@LaunchedEffect; if (f != null) open(l, at + 1, player.positionMs) }
+    // One that won't play: YouTube refused that way for this video (each size of it alike), so after two the other ways are
+    // asked: the VR app's answer, then BitChord's (InnerTubeX with a PO token); then the next size.
+    var fails by remember(v.id) { mutableIntStateOf(0) }
+    var others by remember(v.id) { mutableStateOf(false) }
+    LaunchedEffect(player.failure) {
+        player.failure ?: return@LaunchedEffect
+        val l = streams ?: return@LaunchedEffect
+        val from = player.positionMs
+        fails++
+        if (!others && (fails >= 2 || at + 1 >= l.links.size)) {
+            others = true; error = null
+            val more = buildList {
+                runCatching { google.quickVideo(v.id) }.getOrNull()?.links?.let { addAll(youTubeOrder(it, store.prefs.ytQuality)) }
+                runCatching { store.platform.youTubeVideo(v.id, store.prefs.ytQuality.coerceAtLeast(360), google.cookieNow()) }.getOrNull()?.let { (vid, a) ->
+                    add(Stream("YouTube " + tr("HD (other way)"), vid.url, store.prefs.ytQuality, "VIDEO", vid.headers, false, audio = a?.let { listOf(AudioFile(tr("Original"), it.url)) }.orEmpty(), from = "YouTube"))
+                }
+            }
+            if (more.isNotEmpty()) { val n = l.copy(links = more + l.links.drop(at + 1)); streams = n; open(n, 0, from); return@LaunchedEffect }
+        }
+        open(l, at + 1, from)
+    }
     // The buttons go after a little while it plays.
     LaunchedEffect(touched, player.playing) { if (player.playing) { delay(3_000); controls = false } }
     DisposableEffect(v.id) { onDispose {
