@@ -151,14 +151,14 @@ fun featured(rows: List<Row>): List<Title> {
     return row?.items.orEmpty().filter { it.poster != null }.take(7)
 }
 
-enum class Tab(val word: String) { Home("Home"), Explore("Explore"), Music("Music"), Search("Search"), Library("Library"), Downloads("Downloads"), Settings("Settings"); val label get() = tr(word)
+enum class Tab(val word: String) { Home("Home"), Explore("Explore"), Music("Music"), YouTube("YouTube"), Search("Search"), Library("Library"), Downloads("Downloads"), Settings("Settings"); val label get() = tr(word)
     /** Those a person may leave out of the navigation bar; Home, Library and Settings stay, and on a phone or tablet Search too. Elsewhere Search is still on Home's button.
      *  Music is a category now ([Media]), on Home's button: its tab is left for settings from before. */
     fun optional(mobile: Boolean) = this == Explore || this == Search && !mobile }
 /** A phone or tablet: not a television, not a computer. */
 val Platform.mobile get() = !isTv && !hasWindow
 /** The tabs the navigation bar shows. */
-fun Prefs.tabs(mobile: Boolean) = Tab.entries.filter { it != Tab.Downloads && it != Tab.Music && !(it.optional(mobile) && it in hiddenTabs) }
+fun Prefs.tabs(mobile: Boolean) = Tab.entries.filter { it != Tab.Downloads && !(it.optional(mobile) && it in hiddenTabs) }
 
 class Nav {
     var tab by mutableStateOf(Tab.Home)
@@ -453,6 +453,7 @@ private fun Tabs(nav: Nav, wide: Boolean, kept: SaveableStateHolder) {
             Tab.Home -> when (store.prefs.mediaNow) { Media.Music -> MusicScreen(nav); Media.YouTube -> YouTubeScreen(nav); else -> HomeScreen(nav) }
             Tab.Explore -> ExploreScreen(nav)
             Tab.Music -> MusicScreen(nav)
+            Tab.YouTube -> YouTubeScreen(nav)
             Tab.Search -> SearchScreen(nav)
             Tab.Library, Tab.Downloads -> LibraryAndDownloads(nav, kept)
             Tab.Settings -> SettingsScreen(nav)
@@ -710,7 +711,7 @@ private fun RailName(name: String, shown: Boolean, still: Boolean) {
     }
 }
 
-internal fun tabIcon(t: Tab) = when (t) { Tab.Home -> Icons.home; Tab.Explore -> Icons.compass; Tab.Music -> MusicIcons.note; Tab.Search -> Icons.search; Tab.Library -> Icons.library; Tab.Downloads -> Icons.download; Tab.Settings -> Icons.settings }
+internal fun tabIcon(t: Tab) = when (t) { Tab.Home -> Icons.home; Tab.Explore -> Icons.compass; Tab.Music -> MusicIcons.note; Tab.YouTube -> Icons.play; Tab.Search -> Icons.search; Tab.Library -> Icons.library; Tab.Downloads -> Icons.download; Tab.Settings -> Icons.settings }
 
 @Composable
 private fun RailItem(t: Tab, on: Boolean, modifier: Modifier = Modifier, pill: Boolean = true, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
