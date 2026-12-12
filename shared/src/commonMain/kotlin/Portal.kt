@@ -39,10 +39,14 @@ class Portal(private val store: Store) {
 
     /** What the portal put here, so that what it takes away goes too: portal's address -> the address the app keeps it under. */
     @Serializable private class Kept(val user: String = "", val expires: Long = 0, val checked: Long = 0,
-        val repos: Map<String, String> = emptyMap(), val addons: Map<String, String> = emptyMap(), val discover: String = "Harshit300")
+        val repos: Map<String, String> = emptyMap(), val addons: Map<String, String> = emptyMap(), val discover: String = "Harshit300",
+        /** Stremio add-ons added on this phone, by one who knew the password: they stay though the portal didn't give them. */
+        val mine: Set<String> = emptySet())
     private var kept = Kept()
 
     private suspend fun device(): String = platform.secret("portal-device") ?: buildString { repeat(24) { append("abcdefghijkmnpqrstuvwxyz23456789".random()) } }.also { platform.keepSecret("portal-device", it) }
+    /** An add-on added (or removed) here behind the password: kept beside the portal's. */
+    fun ownAddon(base: String, on: Boolean) = store.scope.launch { keep(Kept(kept.user, kept.expires, kept.checked, kept.repos, kept.addons, kept.discover, if (on) kept.mine + base else kept.mine - base)) }
     private suspend fun keep(k: Kept) { kept = k; platform.write("portal.json", lax.encodeToString(Kept.serializer(), k)) }
 
     /** Once, as the app starts; then again every so often while it runs. */
@@ -152,7 +156,7 @@ class Portal(private val store: Store) {
                 val off = a.bool("off")
                 if (here.off != off) store.turnAddon(here)
             }
-            if (locked) for (a in store.saved.addons.filter { it.base !in addonMap.values }) store.removeAddon(a)
+            if (locked) for (a in store.saved.addons.filter { it.base !in addonMap.values && it.base !in kept.mine }) store.removeAddon(a)
 
             // Keys the admin sets for everyone (debrid, TMDB, subtitles); empty ones are left as they are here.
             val k = settings["keys"] as? JsonObject
@@ -161,7 +165,7 @@ class Portal(private val store: Store) {
                 tmdb = k.str("tmdb") ?: x.tmdb, osKey = k.str("openSubtitles") ?: x.osKey, subdl = k.str("subdl") ?: x.subdl) }
             settings.str("notice")?.let { store.notice = it }
         }
-        keep(Kept(user, expires, platform.now(), repoMap, addonMap, discoverPassword))
+        keep(Kept(user, expires, platform.now(), repoMap, addonMap, discoverPassword, kept.mine))
     }
 }
 
@@ -197,14 +201,14 @@ fun portalDate(ms: Long): String {
 
 /** Discover, behind the portal's password. */
 @Composable
-fun DiscoverLock(portal: Portal) {
+fun DiscoverLock(portal: Portal, what: String = tr("Discover")) {
     val type = LocalType.current
     val pass = remember { TextFieldState() }
     var wrong by remember { mutableStateOf(false) }
     fun go() { wrong = !portal.openDiscover(pass.text.toString()) }
     Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Txt(tr("Discover is locked"), type.row)
-        Txt(tr("Enter the password to open Discover."), type.body, maxLines = 2)
+        Txt(tr("{1} is locked", what), type.row)
+        Txt(tr("Enter the password to open {1}. Otherwise it is set from the portal.", what), type.body, maxLines = 3)
         if (wrong) Said(tr("Wrong password"), false)
         Field(pass, tr("Password"), Modifier.widthIn(max = 420.dp).fillMaxWidth(), ImeAction.Go, hidden = true) { go() }
         Box { Button(tr("Open"), Icons.unlock, Look.Primary) { go() } }

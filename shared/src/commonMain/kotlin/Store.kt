@@ -1082,7 +1082,7 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
     private suspend fun find(t: Title, data: String, own: Boolean = true, heard: ((Stream?, Subtitle?) -> Unit)? = null, quick: Boolean = false): Streams {
         worked.load()
         if (t.source == DIRECT || t.source == LIVE) return directStreams(data)
-        if (t.source == YOUTUBE) return youTubeStreams(platform, trailers, data)
+        if (t.source == YOUTUBE) return youTubeStreams(platform, trailers, data) { music.sources.youtube.quickVideo(it) }
         if (t.trailer) {
             trailerJust?.takeIf { it.first == data && platform.now() - it.second < 60_000 }?.let { trailerJust = null; return it.third }
             return trailers.streams(data)
@@ -2845,6 +2845,22 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
         library.keepSecret(s, null)
         change { x -> x.copy(servers = x.servers.filter { it.id != s.id }, currentSource = x.currentSource.takeIf { it != s.sourceId }) }
         showHome()
+    }
+    /** The Stremio page's rows: every catalog of every add-on that is on, each loading its own pages as it is shown. */
+    class StremioRow(val name: String, val addon: String, val pager: Pager)
+    fun stremioRows(): List<StremioRow> = addonSources().flatMap { src ->
+        val a = addonOf(src)
+        val cs = a.catalogs.filter { !it.needs }
+        cs.map { c ->
+            val kind = when (c.type) { "movie" -> tr("Movies"); "series" -> tr("Series"); "tv", "channel" -> tr("Live TV"); "anime" -> tr("Anime"); else -> c.type.replaceFirstChar { it.uppercase() } }
+            val name = c.name.ifEmpty { a.name }.let { n -> if (cs.count { it.name == c.name } > 1 || !n.contains(kind, true)) "$n · $kind" else n }
+            StremioRow(name, a.name, Pager(scope, null) { page -> addonPage(src, c, page) })
+        }
+    }
+    /** Titles by name from every add-on that is on and can search. */
+    suspend fun stremioSearch(query: String): List<Title> = coroutineScope {
+        addonSources().filter { s -> addonOf(s).catalogs.any { it.search } }.map { s -> async { runCatching { addonSearch(s, query).items }.getOrDefault(emptyList()) } }.awaitAll()
+            .let { lists -> (0 until (lists.maxOfOrNull { it.size } ?: 0)).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } } }.distinctBy { it.name.lowercase() + it.year }
     }
     fun turnAddon(a: Addon) { change { s -> s.copy(addons = s.addons.map { if (it.base == a.base) it.copy(off = !it.off) else it }) }; showHome() }
     fun removeAddon(a: Addon) { change { s -> s.copy(addons = s.addons.filter { it.base != a.base }) }; showHome() }

@@ -430,6 +430,68 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
             ?.s("url")?.let { MusicStream(it, youTubeStreamHeaders(it)) }
     } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
 
+    /**
+     * A video's every size and language in one ask, as YouTube's VR app is given them: nothing to decipher, so it plays in a
+     * second where NewPipe takes several. Null where it is refused, or YouTube's servers won't give the first bytes.
+     */
+    suspend fun quickVideo(videoId: String): Streams? = withContext(Dispatchers.Main) { quickOnMain(videoId) }
+    // Its lists are kept and read on the main thread alone.
+    private suspend fun quickOnMain(videoId: String): Streams? {
+        quick[videoId]?.takeIf { platform.now() - it.first < 3 * 3_600_000L }?.let { return it.second }
+        val running = quickAsking[videoId]
+        if (running != null) return try { running.await() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        val job = quickScope.async { withContext(Dispatchers.Default) { askQuick(videoId) } }
+        quickAsking[videoId] = job
+        return try { job.await().also { if (it != null) { quick[videoId] = platform.now() to it; while (quick.size > 40) quick.remove(quick.keys.first()) } } }
+            catch (e: CancellationException) { throw e } catch (_: Throwable) { null } finally { quickAsking.remove(videoId) }
+    }
+    /** Asked ahead, as a finger comes down on a video. */
+    fun warmVideo(videoId: String) { if (quick[videoId] == null && quickAsking[videoId] == null) quickScope.launch { runCatching { quickVideo(videoId) } } }
+    private val quick = LinkedHashMap<String, Pair<Long, Streams>>()
+    private val quickAsking = HashMap<String, kotlinx.coroutines.Deferred<Streams?>>()
+    private val quickScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+
+    private suspend fun askQuick(videoId: String): Streams? {
+        val app = VR
+        val body = buildJsonObject {
+            put("videoId", videoId); put("contentCheckOk", true); put("racyCheckOk", true)
+            putJsonObject("context") { putJsonObject("client") { put("clientName", app.name); put("clientVersion", app.version); put("hl", platform.language.substringBefore('-').ifEmpty { "en" }); visitor?.let { put("visitorData", it) }; app.extra(this) } }
+        }.toString()
+        val a = withTimeout(10_000) { platform.send("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", mapOf("Content-Type" to "application/json", "User-Agent" to app.agent), body) }
+        val o = ytLax.parseToJsonElement(a.text).jsonObject
+        if (o.o("playabilityStatus").s("status") != "OK") return null
+        val data = o.o("streamingData") ?: return null
+        val subs = o.o("captions").o("playerCaptionsTracklistRenderer").a("captionTracks").orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { c ->
+            val u = c.s("baseUrl") ?: return@mapNotNull null
+            Subtitle((c.o("name")?.let { n -> n.s("simpleText") ?: n.a("runs")?.joinToString("") { (it as? JsonObject)?.s("text").orEmpty() } } ?: c.s("languageCode") ?: "Subtitles"), (if (u.startsWith("/")) "https://www.youtube.com$u" else u) + "&fmt=vtt")
+        }
+        data.s("hlsManifestUrl")?.let { return Streams(listOf(Stream("YouTube " + tr("Live"), it, 1080, "M3U8", emptyMap(), false, from = "YouTube")), subs) }
+        val formats = data.a("adaptiveFormats").orEmpty().mapNotNull { it as? JsonObject }.filter { it.s("url") != null }
+        fun int(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.intOrNull ?: 0
+        // Each language's sound (dubbed videos), its own first; the best of each, m4a before webm.
+        val sounds = formats.filter { it.s("mimeType")?.startsWith("audio/") == true }
+            .groupBy { it.o("audioTrack").s("id") ?: "" }
+            .mapNotNull { (_, l) -> l.maxByOrNull { int(it, "bitrate") + if (it.s("mimeType")?.contains("mp4") == true) 1_000_000 else 0 } }
+            .filter { it.o("audioTrack").s("displayName")?.contains("descri", true) != true }
+            .map { f ->
+                val t = f.o("audioTrack"); val own = t?.let { (it["audioIsDefault"] as? JsonPrimitive)?.booleanOrNull } ?: true
+                Triple(own, t.s("displayName")?.replace(Regex("\\s*\\(?original\\)?", RegexOption.IGNORE_CASE), "")?.trim()?.let { if (own) "$it (Original)" else it } ?: tr("Original"), f.s("url")!!)
+            }.sortedWith(compareBy({ !it.first }, { it.second }))
+        if (sounds.isEmpty()) return null
+        val audio = sounds.map { AudioFile(it.second, it.third) }
+        // One file a size: the steadiest (mp4) where there is one, the most frames.
+        val videos = formats.filter { it.s("mimeType")?.startsWith("video/") == true && int(it, "height") > 0 }
+            .groupBy { minOf(int(it, "height"), int(it, "width").takeIf { w -> w > 0 } ?: int(it, "height")) }
+            .mapNotNull { (h, l) -> l.maxByOrNull { (if (it.s("mimeType")?.contains("avc1") == true) 2_000_000_000 else if (it.s("mimeType")?.contains("mp4") == true) 1_000_000_000 else 0) + int(it, "fps") * 1_000_000 + int(it, "bitrate") / 1000 }?.let { h to it } }
+            .sortedByDescending { it.first }
+            .map { (h, f) -> Stream("YouTube ${h}p" + if (int(f, "fps") > 30) "${int(f, "fps")}" else "", f.s("url")!!, h, "VIDEO", youTubeStreamHeaders(f.s("url")!!), false, audio = audio, from = "YouTube") }
+        if (videos.isEmpty()) return null
+        // An address can be refused as it comes: the first bytes of one are asked before it is handed on.
+        val test = videos.firstOrNull { it.quality <= 720 } ?: videos.last()
+        val ok = try { withTimeout(6_000) { platform.send(test.url, test.headers + ("Range" to "bytes=0-1"), null, "GET") }.let { it.ok || it.code == 206 } } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
+        return if (ok) Streams(videos, subs) else null
+    }
+
     /** The song's words: YouTube Music's own lyrics tab, else none (the app's lyrics finder looks elsewhere). */
     override suspend fun lyrics(t: Song): String? = try {
         val next = post("next") { put("videoId", t.id); put("isAudioOnly", true) }

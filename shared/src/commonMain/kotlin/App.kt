@@ -93,6 +93,8 @@ sealed interface Screen {
     data object Me : Screen
     /** An address to play, typed in. */
     data object PlayLink : Screen
+    /** Settings, Stremio: the add-ons, behind the password. */
+    data object StremioAddons : Screen
     /** A YouTube video's own page: it plays at the top, what to watch next below. */
     class YouTubeWatch(val video: YouTubeVideo) : Screen
     /** Every live channel. */
@@ -274,7 +276,7 @@ fun App(store: Store) {
             if (k.isOk) nav.okAt = if (k.type == KeyEventType.KeyDown) kotlin.time.TimeSource.Monotonic.markNow() else null
             // Cmd+R or Ctrl+R: Home or Explore asked for again.
             if (k.type == KeyEventType.KeyDown && k.key == Key.R && (k.isMetaPressed || k.isCtrlPressed) && nav.stack.isEmpty() && store.entered) {
-                when (nav.tab) { Tab.Home -> { store.showHome(); true }; Tab.Explore -> { store.prefs.mediaNow.exploring?.let { k -> store.explore.load(k, nav.seek.copy(language = if (k != Exploring.Films) null else store.prefs.exploreLanguage), again = true) }; true }; else -> false }
+                when (nav.tab) { Tab.Home -> { store.showHome(); true }; Tab.Explore -> { store.prefs.mediaNow.takeIf { it != Media.Films }?.exploring?.let { k -> store.explore.load(k, nav.seek.copy(language = if (k != Exploring.Films) null else store.prefs.exploreLanguage), again = true) }; true }; else -> false }
             } else false
         }) {
             val moves = androidx.compose.ui.platform.LocalFocusManager.current
@@ -320,6 +322,7 @@ fun App(store: Store) {
                     Screen.Profiles -> ProfilesScreen(nav)
                     Screen.Me -> ProfilePage(nav)
                     Screen.PlayLink -> PlayLinkPage(nav)
+                    Screen.StremioAddons -> StremioAddonsScreen(nav)
                     is Screen.YouTubeWatch -> CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) { YouTubeWatchScreen(top, nav) }
                     is Screen.LiveChannels -> kept.SaveableStateProvider("live") { LiveScreen(top, nav) }
                     is Screen.ExploreFind -> kept.SaveableStateProvider("explore find:${top.what}") { ExploreFindScreen(top, nav) }

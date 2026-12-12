@@ -93,6 +93,7 @@ fun SettingsScreen(nav: Nav) {
             // Every kind in one: their chips are on the page itself.
             val added = store.saved.installed.size + store.saved.addons.size + store.saved.nuvio.size
             go(Icons.puzzle, Hue.blue, tr("Installed"), if (store.updates > 0) tr("{1} to update", store.updates) else if (added > 0) tr("{1} added", added) else null, tr("CloudStream, Stremio, Aniyomi, SkyStream, Nuvio, manga and novels")) { Screen.Extensions(if (store.updates > 0) null else Kind.CloudStream).also { if (store.updates > 0) it.tab = Pane.Updates } }
+            go(Icons.film, Hue.violet, STREMIO, store.saved.addons.size.let { if (it > 0) tr("{1} added", it) else null }, tr("Add-ons whose catalogs show in Stremio, and their streams. Locked: set from the portal")) { Screen.StremioAddons }
             go(Icons.server, Hue.slate, tr("Media servers"), store.saved.servers.size.let { if (it > 0) tr("{1} added", it) else null }, tr("Your own collection: Jellyfin, Emby, Plex, or folders on your NAS")) { Screen.Setting(Part.Servers) }
         }
         group(tr("Watching and reading")) {

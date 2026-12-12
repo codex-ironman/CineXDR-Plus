@@ -44,7 +44,7 @@ fun TabIcon(t: Tab, size: Dp, tint: Color) {
 
 /** A tab's name; Home's is the category in use. */
 @Composable
-fun tabLabel(t: Tab) = if (t == Tab.Home) LocalStore.current.prefs.mediaNow.shortLabel else t.label
+fun tabLabel(t: Tab) = if (t == Tab.Home) LocalStore.current.prefs.mediaNow.shortLabel else if (t == Tab.Explore && LocalStore.current.prefs.mediaNow == Media.Films) STREMIO else t.label
 
 /** Home's button pulled sideways goes to the next category, or back to the one before. */
 @Composable

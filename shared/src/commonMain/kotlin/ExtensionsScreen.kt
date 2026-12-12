@@ -169,19 +169,8 @@ fun ExtensionsScreen(s: Screen.Extensions, nav: Nav) {
                 item { Wide(null, tr("TMDB key"), tr("In Services and keys"), Modifier) { nav.push(Screen.Setting(Part.Services)) } }
             }
             Kind.Stremio -> {
-                item { AddField(tr("Add-on address, or a stremio:// link"), "addon") { store.addAddon(it).await() } }
-                if (store.saved.addons.none { "cinemeta" in it.base }) item { Wide(null, "Cinemeta", tr("Films and series by name. Add-ons with streams need it or one like it"), Modifier) { store.addAddon("https://v3-cinemeta.strem.io") } }
-                if (store.saved.addons.isNotEmpty()) item { Txt(tr("Added"), type.row, Modifier.padding(top = 10.dp)) }
-                items(store.saved.addons, key = { it.base }) { a ->
-                    val gives = listOfNotNull(if (a.catalogs.isNotEmpty()) counted(a.catalogs.size, "catalog") else null, if (a.resources.any { it.name == "stream" }) "streams" else null, if (a.resources.any { it.name == "subtitles" }) "subtitles" else null)
-                    // Off, it is kept as it is but not asked for anything: its switch is beside it.
-                    Wide(a.logo, a.name, (listOfNotNull(if (a.off) tr("Off") else null) + gives + listOfNotNull(a.version.ifEmpty { null })).joinToString("  ·  "), if (s.opened == a.base) Modifier.focusRequester(back) else Modifier, dim = a.off, end = {
-                        Box(Modifier.pressable(16.dp) { store.turnAddon(a) }.padding(8.dp)) { Toggle(!a.off) }
-                    }) {
-                        nav.sheet = Sheet(a.name, a.about, listOf(tr("Keep it") to {}, (if (a.off) tr("Turn on") else tr("Turn off")) to { store.turnAddon(a) }, tr("Look for changes") to { store.addAddon(a.base) }, tr("Remove it") to { store.removeAddon(a) }))
-                    }
-                }
-                item { Txt(tr("Torrents play through a debrid service, or with peers once that is on: both under Settings, Services and keys."), type.small, Modifier.padding(top = 12.dp), 2) }
+                if (discoverShut) item { DiscoverLock(store.portal, STREMIO) }
+                else stremioAddonItems(store, nav) { base -> if (s.opened == base) Modifier.focusRequester(back) else Modifier }
             }
         }
     } }
@@ -191,7 +180,7 @@ fun ExtensionsScreen(s: Screen.Extensions, nav: Nav) {
 }
 
 @Composable
-private fun AddField(hint: String, busy: String, onAdd: suspend (String) -> Boolean) {
+internal fun AddField(hint: String, busy: String, onAdd: suspend (String) -> Boolean) {
     val store = LocalStore.current
     val text = remember { TextFieldState() }
     val scope = rememberCoroutineScope()
@@ -204,7 +193,7 @@ private fun AddField(hint: String, busy: String, onAdd: suspend (String) -> Bool
 }
 
 @Composable
-private fun Wide(icon: String?, name: String, note: String, modifier: Modifier, about: String? = null, dim: Boolean = false, end: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+internal fun Wide(icon: String?, name: String, note: String, modifier: Modifier, about: String? = null, dim: Boolean = false, end: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val type = LocalType.current
     Row(modifier.fillMaxWidth().pressable(14.dp, onClick = onClick).background(Ink.raised, RoundedCornerShape(14.dp)).padding(14.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         Box(if (dim) Modifier.alpha(.4f) else Modifier) { Logo(icon, name, 46.dp) }

@@ -45,8 +45,10 @@ fun playYouTube(store: Store, v: YouTubeVideo): Screen {
 }
 
 /** What a YouTube title plays: NewPipe's streams, each size with its sound beside it; else YouTube's own small ones. */
-suspend fun youTubeStreams(platform: Platform, trailers: Trailers, data: String): Streams = kotlinx.coroutines.coroutineScope {
+suspend fun youTubeStreams(platform: Platform, trailers: Trailers, data: String, quick: (suspend (String) -> Streams?)? = null): Streams = kotlinx.coroutines.coroutineScope {
     val id = data.removePrefix("yt:")
+    // YouTube's VR app's answer first: one ask, nothing deciphered. NewPipe after it.
+    quick?.let { q -> runCatching { q(id) }.getOrNull()?.takeIf { it.links.isNotEmpty() }?.let { return@coroutineScope it } }
     // NewPipe's every size and language first; BitChord's way (InnerTubeX) only where NewPipe found nothing, so nothing waits on it.
     val m = runCatching { platform.youTube(id) }.getOrNull()
     val ok = m != null && (m.videos.isNotEmpty() || m.live != null)
@@ -217,6 +219,7 @@ fun YouTubeScreen(nav: Nav) {
         // The feed came empty (the sign-in ended, say): what anyone is shown instead.
         if (f.videos.isEmpty() && asked.startsWith("@")) f = yt.search(youTubeTopics.first().second)
         videos = f.videos; shorts = f.shorts; next = f.next; endpoint = f.endpoint
+        f.videos.take(3).forEach { google.warmVideo(it.id) }
     }
     val grid = rememberLazyGridState()
     LaunchedEffect(grid, asked) {
@@ -269,8 +272,8 @@ fun YouTubeScreen(nav: Nav) {
 /** As a finger comes down on a video its streams are asked for, so its page plays at once. */
 @Composable
 internal fun Modifier.warmsYouTube(id: String): Modifier {
-    val p = LocalStore.current.platform
-    return pointerInput(id) { awaitEachGesture { awaitFirstDown(false, androidx.compose.ui.input.pointer.PointerEventPass.Initial); p.youTubeWarm(id) } }
+    val yt = LocalStore.current.music.sources.youtube
+    return pointerInput(id) { awaitEachGesture { awaitFirstDown(false, androidx.compose.ui.input.pointer.PointerEventPass.Initial); yt.warmVideo(id) } }
 }
 
 @Composable

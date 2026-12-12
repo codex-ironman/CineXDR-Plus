@@ -35,6 +35,8 @@ import kotlinx.coroutines.launch
 fun ExploreScreen(nav: Nav) {
     val store = LocalStore.current; val type = LocalType.current; val wide = LocalWide.current
     val media = store.prefs.mediaNow
+    // For films, Stremio's catalogs are what there is to explore.
+    if (media == Media.Films) return StremioScreen(nav)
     val what = media.exploring ?: return NothingToExplore(nav, media)
     val x = store.explore; val anime = what != Exploring.Films
     val seek = nav.seek.copy(language = if (anime) null else store.prefs.exploreLanguage)
