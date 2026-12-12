@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.async
@@ -81,6 +83,8 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
             cookie = value
             cookieRead = true
             account = null
+            visitorRequest?.cancel()
+            visitorRequest = null
             visitor = null
             homeToken = null
             sessionRevision++
@@ -507,31 +511,19 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
             ?.s("url")?.let { MusicStream(it, youTubeStreamHeaders(it)) }
     } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
 
-    /**
-     * A video's every size and language in one ask, as YouTube's VR app is given them: nothing to decipher, so it plays in a
-     * second where NewPipe takes several. Null where it is refused, or YouTube's servers won't give the first bytes.
-     */
-    suspend fun quickVideo(videoId: String): Streams? = withContext(Dispatchers.Main) { quickOnMain(videoId) }
-    // Its lists are kept and read on the main thread alone.
-    private suspend fun quickOnMain(videoId: String): Streams? {
-        quick[videoId]?.takeIf { platform.now() - it.first < 3 * 3_600_000L }?.let { return it.second }
-        val running = quickAsking[videoId]
-        if (running != null) return try { running.await() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-        val job = quickScope.async { withContext(Dispatchers.Default) { askQuick(videoId) } }
-        quickAsking[videoId] = job
-        return try { job.await().also { if (it != null) { quick[videoId] = platform.now() to it; while (quick.size > 40) quick.remove(quick.keys.first()) } } }
-            catch (e: CancellationException) { throw e } catch (_: Throwable) { null } finally { quickAsking.remove(videoId) }
-    }
-    /** Asked ahead, as a finger comes down on a video. */
-    /** The visitor's id, asked once ahead so the first video doesn't wait for it. */
-    fun warmYouTube() { if (visitor == null) quickScope.launch { runCatching { visitorId() } } }
-    /** Called on the UI thread when a cached signed URL failed in the player. */
-    fun forgetVideo(videoId: String) { quick.remove(videoId) }
+    private val quickScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate)
+    private val quick = YouTubeStreamCache(quickScope, platform::now, { platform.videoNetworkId }, ::askQuick)
+    private var visitorRequest: Deferred<String?>? = null
 
-    fun warmVideo(videoId: String) { if (quick[videoId] == null && quickAsking[videoId] == null) quickScope.launch { runCatching { quickVideo(videoId) } } }
-    private val quick = LinkedHashMap<String, Pair<Long, Streams>>()
-    private val quickAsking = HashMap<String, kotlinx.coroutines.Deferred<Streams?>>()
-    private val quickScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    suspend fun quickVideo(videoId: String): Streams? = withContext(Dispatchers.Main.immediate) { quick.play(videoId) }
+    fun warmVideo(videoId: String, idle: Boolean = false) = quick.warm(videoId, idle)
+    fun cancelWarmVideo(videoId: String) = quick.cancelWarm(videoId)
+    fun forgetVideo(videoId: String) = quick.forget(videoId)
+
+    /** The home screen and a fast first tap share one visitor lookup. */
+    fun warmYouTube() {
+        if (visitor == null && visitorRequest?.isActive != true) visitorRequest = quickScope.async { visitorId() }
+    }
 
     /** YouTube's visionOS app, as OpenTubeX asks (AGPL-3.0, its idea, our code): direct files, no PO token, no player script. */
     private val VISION = App("VISIONOS", "1.02", "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15") {
@@ -543,18 +535,30 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
         visitor?.let { return it }
         return try {
             val body = buildJsonObject { putJsonObject("context") { putJsonObject("client") { put("clientName", "WEB"); put("clientVersion", "2.20250101.00.00"); put("hl", "en") } } }.toString()
-            val a = withTimeout(6_000) { platform.send("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false", mapOf("Content-Type" to "application/json"), body) }
+            val a = withTimeoutOrNull(6_000) { platform.send("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false", mapOf("Content-Type" to "application/json"), body) } ?: return null
             ytLax.parseToJsonElement(a.text).jsonObject.o("responseContext").s("visitorData")?.also { visitor = it }
         } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
     }
     private suspend fun askQuick(videoId: String): Streams? {
         val began = platform.now()
-        try { return askQuickIn(videoId) } finally { println("CineXDR-YT visionOS $videoId: ${platform.now() - began} ms") }
+        warmYouTube()
+        val lookup = visitorRequest
+        val vid = visitor ?: withTimeoutOrNull(150L) { lookup?.await() }
+        val waited = platform.now() - began
+        return try {
+            val result = withContext(Dispatchers.Default) { askQuickIn(videoId, vid) }
+            // If a cold request needed the visitor, use the same lookup before falling back.
+            if (result == null && vid == null) {
+                val late = visitor ?: withTimeoutOrNull(800L) { lookup?.await() }
+                if (late != null) withContext(Dispatchers.Default) { askQuickIn(videoId, late) } else null
+            } else result
+        } finally {
+            println("CineXDR-YT visionOS $videoId visitorWait=${waited}ms total=${platform.now() - began}ms")
+        }
     }
-    private suspend fun askQuickIn(videoId: String): Streams? {
+
+    private suspend fun askQuickIn(videoId: String, vid: String?): Streams? {
         val app = VISION
-        // A slow visitor lookup should not prevent a player request.
-        val vid = kotlinx.coroutines.withTimeoutOrNull(2500L) { visitorId() }
         val body = buildJsonObject {
             put("videoId", videoId); put("contentCheckOk", true); put("racyCheckOk", true)
             putJsonObject("context") { putJsonObject("client") { put("clientName", app.name); put("clientVersion", app.version); put("hl", platform.language.substringBefore('-').ifEmpty { "en" }); vid?.let { put("visitorData", it) }; app.extra(this) } }
@@ -582,7 +586,7 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
                 Triple(own, t.s("displayName")?.replace(Regex("\\s*\\(?original\\)?", RegexOption.IGNORE_CASE), "")?.trim()?.let { if (own) "$it (Original)" else it } ?: tr("Original"), f.s("url")!!)
             }.sortedWith(compareBy({ !it.first }, { it.second }))
         if (sounds.isEmpty()) return null
-        // Each is made ready before the video starts: the own and three others at most.
+        // Keep the original and up to three dubs in the audio menu.
         val audio = sounds.take(4).map { AudioFile(it.second, it.third) }
         // One file a size: the steadiest (mp4) where there is one, the most frames.
         val videos = formats.filter { it.s("mimeType")?.startsWith("video/") == true && int(it, "height") > 0 }

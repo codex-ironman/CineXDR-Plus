@@ -118,8 +118,24 @@ class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Pla
     }
     override suspend fun send(url: String, headers: Map<String, String>, body: String?, method: String?) = withContext(Dispatchers.IO) {
         val r = Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) }; val b = body?.let { okhttp3.RequestBody.create(null, it.encodeToByteArray()) }; if (method != null) method(method, b) else if (b != null) post(b) }.build()
-        http.newCall(r).execute().use { Answer(it.code, it.body.bytes()) }
+        val call = http.newCall(r)
+        if (url.startsWith("https://www.youtube.com/youtubei/v1/")) {
+            call.awaitBody { Answer(it.code, it.body.bytes()) }
+        } else call.execute().use { Answer(it.code, it.body.bytes()) }
     }
+
+    // Let swiping away from a video or cancelling a feed request stop its network work too.
+    private suspend fun <T> okhttp3.Call.awaitBody(read: (okhttp3.Response) -> T): T =
+        suspendCancellableCoroutine { pending ->
+            pending.invokeOnCancellation { this@awaitBody.cancel() }
+            enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: IOException) = pending.resumeWith(Result.failure(e))
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    pending.resumeWith(runCatching { response.use(read) })
+                }
+            })
+        }
+
     // With a key the system keeps and doesn't hand out; where there is none, the app's own folder has to do.
     private fun vault() = runCatching {
         val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -412,6 +428,11 @@ class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Pla
     }
     private val links = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
     override val metered get() = runCatching { links.isActiveNetworkMetered }.getOrDefault(false)
+    override val mobileData get() = metered || runCatching {
+        links.activeNetwork?.let { links.getNetworkCapabilities(it) }
+            ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true
+    }.getOrDefault(false)
+    override val videoNetworkId get() = runCatching { links.activeNetwork?.networkHandle ?: 0L }.getOrDefault(0L)
     override val hasMobile = !isTv && context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
     // They say they open videos, and don't play streams.
     private val notPlayers = setOf("com.google.android.apps.photos", "com.android.tv.frameworkpackagestubs", "com.android.chrome", "com.google.android.apps.docs")
@@ -553,22 +574,11 @@ class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Pla
     override suspend fun clockOff(url: String) = withContext(Dispatchers.IO) {
         runCatching { http.newBuilder().cache(null).callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build().newCall(Request.Builder().url(by(url)).head().build()).execute().use { r -> r.headers.getDate("Date")?.let { now() - it.time } } }.getOrNull()
     }
-    // A new keystroke cancels the socket too, so obsolete queries cannot queue ahead of it.
-    override suspend fun fetchSuggestions(url: String): String = suspendCancellableCoroutine { pending ->
-        val call = http.newCall(Request.Builder().url(url).build())
-        pending.invokeOnCancellation { call.cancel() }
-        call.enqueue(object : okhttp3.Callback {
-            override fun onFailure(call: okhttp3.Call, e: IOException) = pending.resumeWith(Result.failure(e))
-            override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
-                pending.resumeWith(runCatching {
-                    response.use {
-                        if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-                        it.body.string()
-                    }
-                })
-            }
-        })
-    }
+    override suspend fun fetchSuggestions(url: String): String =
+        http.newCall(Request.Builder().url(url).build()).awaitBody {
+            if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+            it.body.string()
+        }
 
     override suspend fun fetch(url: String) = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(by(url)).build()).execute().use { if (!it.isSuccessful) throw IOException("HTTP ${it.code}"); it.body.string() }
@@ -634,7 +644,7 @@ class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Pla
         null
     }
     @Composable override fun BackHandler(enabled: Boolean, onBack: () -> Unit) = SystemBack(enabled, onBack)
-    @Composable override fun rememberPlayer(bufferMb: Int, software: Boolean): Player { val c = LocalContext.current; return remember { ExoVideo(c, http, if (bufferMb > 0) bufferMb.coerceAtMost(buffers.lastOrNull() ?: 16) else if (lowMemory) 24 else 96, bufferMb > 0, software, host::videoInterceptor) } }
+    @Composable override fun rememberPlayer(bufferMb: Int, software: Boolean): Player { val c = LocalContext.current; return remember { ExoVideo(c, http, if (bufferMb > 0) bufferMb.coerceAtMost(buffers.lastOrNull() ?: 16) else if (lowMemory) 24 else 96, bufferMb > 0, software, host::videoInterceptor, mobile = { mobileData }) } }
     @Composable override fun rememberPreview(): Player? { val c = LocalContext.current; return remember { ExoVideo(c, http, 16, false, false, host::videoInterceptor, preview = true) } }
 
     @OptIn(UnstableApi::class)
@@ -682,7 +692,7 @@ private fun outlineWidth(v: SubtitleView, px: Float) = runCatching {
 
 @OptIn(UnstableApi::class)
 private class ExoVideo(private val context: Context, http: OkHttpClient, private val bufferMb: Int, private val long: Boolean, private var software: Boolean, private val hook: (String) -> okhttp3.Interceptor?,
-    /** A page's quiet one ([Platform.rememberPreview]): without sound, and so without taking it from other apps, until it is given some. */ val preview: Boolean = false) : Player {
+    /** A page's quiet one ([Platform.rememberPreview]): without sound, and so without taking it from other apps, until it is given some. */ val preview: Boolean = false, private val mobile: () -> Boolean = { false }) : Player {
     private var muted = preview
     private val heard = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
     override fun mute(on: Boolean) { muted = on; exo.volume = if (on) 0f else 1f; if (preview) exo.setAudioAttributes(heard, !on) }
@@ -874,6 +884,8 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
     private var nearSubtitles: Set<String> = emptySet()
     override var subtitleTracks by mutableStateOf<List<Track>>(emptyList()); private set
     override var deadSubtitles by mutableStateOf<Set<String>>(emptySet()); private set
+    // One dub at a time on cellular. The menu still lists the other available files.
+    private var mobileAudio: Pair<MediaItem, YouTubeAudio>? = null
     override var audioTracks by mutableStateOf<List<Track>>(emptyList()); private set
     override var heights by mutableStateOf<List<Int>>(emptyList()); private set
     override var chosenHeight by mutableIntStateOf(0); private set
@@ -906,7 +918,7 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
             return listOfNotNull(lang, label?.takeIf { lang == null || !it.contains(lang, true) }).joinToString(" · ").ifEmpty { null }
         }
         subtitleTracks = list(C.TRACK_TYPE_TEXT, tr("Other")) { f -> trackName(f) }
-        audioTracks = list(C.TRACK_TYPE_AUDIO, tr("Audio")) { f -> trackName(f)?.let { l -> l + when (f.channelCount) { 6 -> "  5.1"; 8 -> "  7.1"; else -> "" } } }
+        audioTracks = mobileAudio?.second?.tracks() ?: list(C.TRACK_TYPE_AUDIO, tr("Audio")) { f -> trackName(f)?.let { l -> l + when (f.channelCount) { 6 -> "  5.1"; 8 -> "  7.1"; else -> "" } } }
         val video = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
         heights = video?.let { g -> (0 until g.length).filter { g.isTrackSupported(it, true) }.map { g.getTrackFormat(it).height }.filter { it > 0 }.distinct().sortedDescending() }.orEmpty().let { if (it.size > 1) it else emptyList() }
     }
@@ -918,7 +930,22 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
     override fun selectSubtitle(id: String?) {
         if (id == null) exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build() else override(id, C.TRACK_TYPE_TEXT)
     }
-    override fun selectAudio(id: String) = override(id, C.TRACK_TYPE_AUDIO)
+    override fun selectAudio(id: String) {
+        val choice = mobileAudio
+        if (choice == null) {
+            if (!id.startsWith("yt:")) override(id, C.TRACK_TYPE_AUDIO)
+            return
+        }
+        val (item, audio) = choice
+        if (!audio.select(id)) return
+        audioTracks = audio.tracks()
+        val position = exo.currentPosition.coerceAtLeast(0)
+        exo.setMediaSource(mergeAudio(item, listOf(audio.current)), position)
+        exo.prepare()
+    }
+    private fun mergeAudio(item: MediaItem, audio: List<AudioFile>) =
+        androidx.media3.exoplayer.source.MergingMediaSource(true, true, sources.createMediaSource(item),
+            *audio.map { file -> sources.createMediaSource(MediaItem.fromUri(file.url)) }.toTypedArray())
     override fun selectHeight(height: Int) {
         chosenHeight = height
         val b = exo.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearVideoSizeConstraints()
@@ -957,6 +984,7 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
         openedAt = System.currentTimeMillis(); steps = ""; android.util.Log.w("CineXDR+", "Opening ${stream.type} ${stream.quality}")
         quiet = 0; stuckSince = 0; playedSince = 0; failure = null; ended = false; showing = false; startedAt = 0; mayRepeat = true; height = 0; asList = false
         if (software != this.software) { val old = exo; this.software = software; exo = build(software); old.release(); exo.setPlaybackSpeed(speed); applyBoost() }
+        mobileAudio = null
         chosenHeight = 0; deadSubtitles = emptySet(); subtitleTracks = emptyList(); audioTracks = emptyList(); heights = emptyList()
         sourceHook = lazy { hook(stream.url) }
         nearSubtitles = subtitles.withIndex().filter { it.value.near }.map { "s${it.index}" }.toSet()
@@ -976,8 +1004,17 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
         // Its sound in files of their own (Aniyomi's audio tracks): played together with the picture, each a track to choose.
         // From the start, a stream's own beginning: for a live one its edge, not the oldest piece its playlist still has, which falls behind at once.
         if (stream.audio.isEmpty()) { if (startMs > 0) exo.setMediaItem(item, startMs) else exo.setMediaItem(item) }
-        else androidx.media3.exoplayer.source.MergingMediaSource(true, true, sources.createMediaSource(item),
-            *stream.audio.map { a -> sources.createMediaSource(MediaItem.Builder().setUri(a.url).build()) }.toTypedArray()).let { if (startMs > 0) exo.setMediaSource(it, startMs) else exo.setMediaSource(it) }
+        else {
+            val files = if (stream.youtubeClient != null && stream.audio.size > 1 && mobile()) {
+                val choice = YouTubeAudio(stream.audio)
+                chooseSound(choice.tracks(), soundsOf(looks))?.let { choice.select(it.id) }
+                mobileAudio = item to choice
+                android.util.Log.d("CineXDR-YT", "Mobile startup: opening 1 of ${stream.audio.size} audio tracks")
+                listOf(choice.current)
+            } else stream.audio
+            val merged = mergeAudio(item, files)
+            if (startMs > 0) exo.setMediaSource(merged, startMs) else exo.setMediaSource(merged)
+        }
         exo.prepare(); exo.playWhenReady = true; going = true
     }
     override fun toggle() { if (exo.playWhenReady) exo.pause() else exo.play() }

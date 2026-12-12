@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 
 /** What YouTube's watch page says beside the video: its channel, counts and words, and what plays next. */
@@ -30,6 +32,7 @@ class YouTubeAbout(val related: List<YouTubeVideo>, val avatar: String?, val sub
 fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     val store = LocalStore.current; val type = LocalType.current; val wide = LocalWide.current
     val v = s.video
+    val began = remember(s) { s.tappedAt ?: kotlin.time.TimeSource.Monotonic.markNow() }
     val t = remember(v.id) { youTubeTitle(v) }
     val episode = remember(v.id) { Episode(v.title, null, null, t.url, null, null, null) }
     val player = key(v.id) { store.platform.rememberPlayer(store.prefs.buffer, store.prefs.software) }
@@ -51,16 +54,34 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
         at = i; error = null; seq++; openedAt = store.platform.now()
         player.open(l, list.subtitles, fromMs, store.prefs.software, 0, list.links)
     }
-    LaunchedEffect(v.id) { about = runCatching { yt.watch(v.id) }.getOrNull() }
-    // What plays next is asked for while this one plays: it opens at once.
-    LaunchedEffect(about, player.playing) { if (player.playing) about?.related?.take(2)?.forEach { google.warmVideo(it.id) } }
-    // How long each step took, in the Logs, to find what is slow.
-    val began = remember(v.id) { store.platform.now() }
-    fun wayOf(x: Stream?) = x?.youtubeClient ?: "trailers"
-    LaunchedEffect(v.id, player.showing) { if (player.showing) println("CineXDR-YT ${v.id}: picture startup=${store.platform.now() - openedAt}ms total= ${store.platform.now() - began} ms (${wayOf(streams?.links?.getOrNull(at))})") }
+    // Give the player the first network turn. Keep related videos available even on a slow start.
     LaunchedEffect(v.id) {
-        val got = runCatching { store.streams(t, t.url) }.getOrNull()
-        println("CineXDR-YT ${v.id}: streams after ${store.platform.now() - began} ms (${wayOf(got?.links?.firstOrNull())})")
+        withTimeoutOrNull(3_000L) { snapshotFlow { player.showing || error != null }.first { it } }
+        about = try { yt.watch(v.id) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { null }
+    }
+    LaunchedEffect(about, player.playing, player.showing) {
+        val next = about?.related?.firstOrNull { !it.live } ?: return@LaunchedEffect
+        if (player.showing && player.playing && store.prefs.early && !store.platform.mobileData) {
+            delay(1000)
+            google.warmVideo(next.id, idle = true)
+        }
+    }
+    // How long each step took, in the Logs, to find what is slow.
+    fun wayOf(x: Stream?) = x?.youtubeClient ?: "trailers"
+    LaunchedEffect(s) {
+        snapshotFlow { player.showing }.first { it }
+        val total = began.elapsedNow().inWholeMilliseconds
+        val start = if (s.tappedAt == null) "return" else "tap"
+        val stream = streams?.links?.getOrNull(at)
+        println("CineXDR-YT ${v.id}: ${start}ToFrame=${total}ms openToFrame=${store.platform.now() - openedAt}ms mobile=${store.platform.mobileData} ${wayOf(stream)} ${stream?.quality}p")
+    }
+    LaunchedEffect(v.id) {
+        val got = try {
+            store.streams(t, t.url)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        println("CineXDR-YT ${v.id}: streams after ${began.elapsedNow().inWholeMilliseconds} ms (${wayOf(got?.links?.firstOrNull())})")
         if (got == null || got.links.isEmpty()) { error = tr("This video can't be played now"); return@LaunchedEffect }
         val list = got.copy(links = youTubeOrder(got.links, store.prefs.ytQuality))
         streams = list
@@ -111,6 +132,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     // The buttons go after a little while it plays.
     LaunchedEffect(touched, player.playing) { if (player.playing) { delay(3_000); controls = false } }
     DisposableEffect(v.id) { onDispose {
+        s.tappedAt = null
         if (player.durationMs > 0) store.watched(t, episode, player.positionMs, player.durationMs)
         player.release()
     } }

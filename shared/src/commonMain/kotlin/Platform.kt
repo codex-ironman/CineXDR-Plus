@@ -86,6 +86,10 @@ interface Platform {
     val buffers: List<Int>
     /** On mobile data, or a connection that counts it. */
     val metered: Boolean
+    /** Also includes unlimited cellular plans, where round trips can still be expensive. */
+    val mobileData: Boolean get() = metered
+    /** Network-scoped stream URLs cannot reliably be used after a handoff. */
+    val videoNetworkId: Long get() = 0L
     val hasMobile: Boolean
     /** Other apps here that play videos, by id. */
     suspend fun players(): List<Pair<String, String>>

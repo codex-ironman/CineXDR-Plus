@@ -331,7 +331,8 @@ private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
         val list = streams ?: return@LaunchedEffect
         if (list.links.size < 2 || list.links.getOrNull(attempt.stream)?.torrent != false) return@LaunchedEffect
         val began = store.platform.now(); val on = attempt.stream
-        val limit = store.prefs.streamWait * 1000L
+        val configured = store.prefs.streamWait * 1000L
+        val limit = if (configured == 0L && s.title.source == YOUTUBE && store.platform.mobileData) 15_000L else configured
         while (!player.showing) {
             delay(if (limit in 1..4000) 250 else 1000)
             if (player.failure != null) return@LaunchedEffect
@@ -869,7 +870,8 @@ private fun Opening(s: Screen.Play, e: Episode, streams: Streams?, reach: Mutabl
     // at a time. Its server answering says only that it is there: until bytes come it is still being checked.
     val answered by remember(attempt) { derivedStateOf { player.durationMs > 0 || player.bufferedMs > 0 } }
     LaunchedEffect(streams) {
-        if (links.size < 2 || away) return@LaunchedEffect
+        // YouTube links here are alternate qualities. Don't probe up to nine URLs during cellular startup.
+        if (links.size < 2 || away || (s.title.source == YOUTUBE && store.platform.mobileData)) return@LaunchedEffect
         delay(150)
         val turn = kotlinx.coroutines.sync.Semaphore(3)
         for (i in links.indices.filter { !links[it].torrent }.sortedBy { if (it == attempt.stream) 0 else 1 }.take(9)) launch { turn.withPermit { reach[i] = Reach.Asking; reach[i] = store.platform.reach(links[i]) } }

@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -131,6 +132,9 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
     /** The watch page's own: what plays next, the channel's face and following, the video's words and counts. */
     suspend fun watch(id: String): YouTubeAbout {
         val root = ask("next", true) { put("videoId", id) }
+        return withContext(Dispatchers.Default) { parseWatch(root, id) }
+    }
+    private fun parseWatch(root: JsonElement?, id: String): YouTubeAbout {
         fun find(x: JsonElement?, key: String): JsonObject? = when (x) {
             is JsonObject -> x[key] as? JsonObject ?: x.values.firstNotNullOfOrNull { find(it, key) }
             is JsonArray -> x.firstNotNullOfOrNull { find(it, key) }
@@ -142,12 +146,15 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
         val views = primary.o("viewCount").o("videoViewCountRenderer").let { it.o("shortViewCount").text() ?: it.o("viewCount").text() }
         val date = primary.o("relativeDateText").text() ?: primary.o("dateText").text()
         val words = find(root, "videoSecondaryInfoRenderer").o("attributedDescription").s("content")
-        val next = read(root?.let { find(it, "secondaryResults") ?: it }, "next").videos.filter { it.id != id }
+        val next = parseVideos(root?.let { find(it, "secondaryResults") ?: it }, "next").videos.filter { it.id != id }
         return YouTubeAbout(next, avatar?.let { if (it.startsWith("//")) "https:$it" else it }, owner.o("subscriberCountText").text(), words, views, date)
     }
     suspend fun more(token: String, endpoint: String = "search"): YouTubeFound = read(ask(endpoint, true) { put("continuation", token) }, endpoint)
 
-    private fun read(root: JsonElement?, endpoint: String): YouTubeFound {
+    private suspend fun read(root: JsonElement?, endpoint: String): YouTubeFound =
+        withContext(Dispatchers.Default) { parseVideos(root, endpoint) }
+
+    private fun parseVideos(root: JsonElement?, endpoint: String): YouTubeFound {
         root ?: return YouTubeFound(emptyList(), emptyList(), null, endpoint)
         val out = ArrayList<YouTubeVideo>(); val shorts = ArrayList<YouTubeVideo>(); var next: String? = null
         fun biggest(t: JsonElement?) = ((t as? JsonObject)?.get("thumbnails") as? JsonArray)?.mapNotNull { it as? JsonObject }?.maxByOrNull { (it["width"] as? JsonPrimitive)?.intOrNull ?: 0 }?.s("url")
@@ -304,6 +311,25 @@ fun YouTubeScreen(nav: Nav) {
         }
     }
     val grid = rememberLazyGridState()
+    // Preload just the most visible video's URLs after scrolling settles, never its media bytes.
+    if (store.prefs.early) LaunchedEffect(grid, asked, again, google.sessionRevision, store.saved.profile) {
+        snapshotFlow {
+            if (searching || refreshing || grid.isScrollInProgress || nav.stack.isNotEmpty()) null
+            else {
+                val layout = grid.layoutInfo
+                val item = layout.visibleItemsInfo.filter { (it.key as? String)?.startsWith("video:") == true }
+                    .maxByOrNull { minOf(it.offset.y + it.size.height, layout.viewportEndOffset) -
+                        maxOf(it.offset.y, layout.viewportStartOffset) }
+                (item?.key as? String)?.removePrefix("video:")
+            }
+        }.collectLatest { id ->
+            if (id == null) return@collectLatest
+            kotlinx.coroutines.delay(450)
+            if (!store.platform.mobileData && videos?.any { it.id == id && !it.live } == true) {
+                google.warmVideo(id, idle = true)
+            }
+        }
+    }
     if (home && store.prefs.history) LaunchedEffect(grid, asked, again, google.sessionRevision, store.saved.profile) {
         snapshotFlow {
             if (videos == null) emptyList() else grid.layoutInfo.visibleItemsInfo.mapNotNull { item ->
@@ -444,7 +470,21 @@ fun YouTubeScreen(nav: Nav) {
 @Composable
 internal fun Modifier.warmsYouTube(id: String): Modifier {
     val yt = LocalStore.current.music.sources.youtube
-    return pointerInput(id) { awaitEachGesture { awaitFirstDown(false, androidx.compose.ui.input.pointer.PointerEventPass.Initial); yt.warmVideo(id) } }
+    return pointerInput(id) {
+        awaitEachGesture {
+            val down = awaitFirstDown(false, androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            yt.warmVideo(id)
+            while (true) {
+                val change = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                    .changes.firstOrNull { it.id == down.id } ?: break
+                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                    yt.cancelWarmVideo(id)
+                    break
+                }
+                if (!change.pressed) break
+            }
+        }
+    }
 }
 
 @Composable

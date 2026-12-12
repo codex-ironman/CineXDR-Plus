@@ -96,7 +96,10 @@ sealed interface Screen {
     /** Settings, Stremio: the add-ons, behind the password. */
     data object StremioAddons : Screen
     /** A YouTube video's own page: it plays at the top, what to watch next below. */
-    class YouTubeWatch(val video: YouTubeVideo) : Screen
+    class YouTubeWatch(val video: YouTubeVideo) : Screen {
+        // Include navigation and player construction. Returning from fullscreen is a separate start.
+        var tappedAt: kotlin.time.TimeMark? = kotlin.time.TimeSource.Monotonic.markNow()
+    }
     /** Every live channel. */
     /** iptv-org's free channels, by country. */
     /** Explore's own search: TMDB's titles, or AniList's for [anime]. */
