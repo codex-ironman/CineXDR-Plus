@@ -387,12 +387,17 @@ class YouTubeMusic(private val platform: Platform, private val region: () -> Str
         streams[t.id]?.takeIf { platform.now() - it.first < 4 * 3_600_000L && it.third >= first }?.let { return it.second }
         for (i in first until ways.size) {
             val got = try { ways[i](t.id) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } ?: continue
+            // Nothing is handed to the player that hasn't given its first bytes: an address can be refused as it comes.
+            if (!serves(got)) continue
             streams[t.id] = Triple(platform.now(), got, i)
             while (streams.size > 60) streams.remove(streams.keys.first())
             return got
         }
         return null
     }
+    private suspend fun serves(m: MusicStream): Boolean = try {
+        withTimeout(8_000) { platform.send(m.url, m.headers + ("Range" to "bytes=0-1"), null, "GET") }.let { it.ok || it.code == 206 }
+    } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
     /** The song's sound the next way, after the player couldn't play what the last way gave; null when no way is left. */
     suspend fun fallback(t: Song): MusicStream? {
         val after = (streams[t.id]?.third ?: 0) + 1

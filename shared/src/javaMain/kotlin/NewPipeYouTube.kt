@@ -26,18 +26,22 @@ object NewPipeYouTube {
     private class Kept(val at: Long, val info: StreamInfo)
     private val kept = object : LinkedHashMap<String, Kept>(16, .75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Kept>?) = size > 40 }
 
-    private fun info(id: String): StreamInfo {
-        synchronized(kept) { kept[id]?.takeIf { System.currentTimeMillis() - it.at < 3_600_000 }?.let { return it.info } }
+    /** Asked for sound alone: what plays after it isn't fetched. */
+    private val lean = ThreadLocal<Boolean>()
+    private fun info(id: String, sound: Boolean = false): StreamInfo {
+        val key = if (sound) "$id/a" else id
+        synchronized(kept) { (kept[id] ?: kept[key])?.takeIf { System.currentTimeMillis() - it.at < 3_600_000 }?.let { return it.info } }
         init()
-        val i = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
-        synchronized(kept) { kept[id] = Kept(System.currentTimeMillis(), i) }
+        lean.set(sound)
+        val i = try { StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id") } finally { lean.set(false) }
+        synchronized(kept) { kept[key] = Kept(System.currentTimeMillis(), i) }
         return i
     }
 
     private fun http(url: String?) = url != null && (url.startsWith("https://") || url.startsWith("http://"))
 
     suspend fun media(id: String, audioOnly: Boolean): YouTubeMedia? = withContext(Dispatchers.IO) {
-        val info = runCatching { info(id) }.getOrNull() ?: return@withContext null
+        val info = runCatching { info(id, audioOnly) }.getOrNull() ?: return@withContext null
         val audios = info.audioStreams.filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && http(it.content) }
         val plain = audios.filter { it.audioTrackType == null || it.audioTrackType == AudioTrackType.ORIGINAL }.ifEmpty { audios.filter { it.audioTrackType != AudioTrackType.DESCRIPTIVE } }.ifEmpty { audios }
         // Music wants the best sound; a video's picture goes best with AAC, which plays everywhere.
@@ -71,9 +75,11 @@ object NewPipeYouTube {
     }
 
     private object OkDownloader : Downloader() {
-        private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
+        private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
         private val client = okhttp3.OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
         override fun execute(request: Request): Response {
+            // What plays after the video (its "next" page) is never read here, and is the slowest ask of them all: answered empty.
+            if (lean.get() == true && "/youtubei/v1/next" in request.url()) return Response(200, "OK", emptyMap(), "{\"responseContext\":{},\"contents\":{},\"currentVideoEndpoint\":{},\"trackingParams\":\"\"}", request.url())
             val body = request.dataToSend()?.toRequestBody(null as okhttp3.MediaType?)
             val b = okhttp3.Request.Builder().url(request.url()).method(request.httpMethod(), body).header("User-Agent", UA)
             request.headers().forEach { (name, values) -> b.removeHeader(name); values.forEach { b.addHeader(name, it) } }

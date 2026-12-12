@@ -712,7 +712,7 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
     @Volatile private var sourceHook: Lazy<okhttp3.Interceptor?>? = null
     @Volatile private var subtitleAsks: Map<String, List<Map<String, String>>> = emptyMap()
     /** Each address gets its own headers: a subtitle's server refuses the video's. */
-    private val source = ResolvingDataSource.Factory(web) { spec ->
+    private val source = ResolvingDataSource.Factory(GoogleVideoChunks.Factory(web)) { spec ->
         val own = if (spec.uri.toString() in subtitleAsks) emptyMap() else headers
         spec.buildUpon().setHttpRequestHeaders(requestHeaders(own, spec.httpRequestHeaders, AGENT)).build()
     }

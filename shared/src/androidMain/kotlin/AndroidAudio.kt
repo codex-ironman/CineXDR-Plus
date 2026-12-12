@@ -32,7 +32,7 @@ class AndroidAudio(private val context: Context) : AudioOut {
     private val exo: ExoPlayer by lazy {
         val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okhttp3.OkHttpClient()).setUserAgent("CineXDR/$APP_VERSION")
         // Each file asked with the headers its source gave (YouTube's want the name of the app it was given to).
-        val asked = androidx.media3.datasource.ResolvingDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(context, http)) { spec ->
+        val asked = androidx.media3.datasource.ResolvingDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(context, GoogleVideoChunks.Factory(http))) { spec ->
             val u = spec.uri.toString()
             val h = headers[u] ?: youTubeStreamHeaders(u)
             if (h.isEmpty()) spec else spec.withAdditionalHeaders(h)
