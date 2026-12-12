@@ -149,6 +149,7 @@ private fun SettingLine(icon: ImageVector, hue: Color, name: String, e: End, val
 /** What the player offers while a video plays is set here for every video, and the rest of the app beside it. */
 @Composable
 fun SettingPage(page: Part, nav: Nav) {
+    if (page == Part.Logs && LocalStore.current.platform.androidHost) return AndroidLogsPage(nav)
     if (page == Part.Player) return PlayerSettings(nav)
     if (page == Part.Sync) return SyncPage(nav)
     if (page == Part.Trackers) return TrackersPage(nav)
@@ -586,6 +587,69 @@ private fun BoxScope.ServicePanel(x: SubtitlePlace, onClose: () -> Unit) {
             QrPicture(x.page, 164.dp, open)
             Txt(tr("Get a key with your phone"), type.label.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 2)
             Txt(x.page.removePrefix("https://").removePrefix("www."), type.small.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center).let { if (opens) it.copy(color = Ink.pandan, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) else it }, Modifier.focusProperties { canFocus = false }.then(open), 2)
+        }
+    }
+}
+
+
+/** Keep log rows outside grouped settings so even a large snapshot is rendered lazily. */
+@Composable
+private fun AndroidLogsPage(nav: Nav) {
+    val store = LocalStore.current
+    val type = LocalType.current
+    val edge = if (LocalWide.current) 28.dp else 20.dp
+    val scope = rememberCoroutineScope()
+    val first = remember { FocusRequester() }
+    val list = rememberLazyListState()
+    var revision by remember { mutableIntStateOf(0) }
+    var lines by remember { mutableStateOf<List<String>?>(null) }
+    var sharing by remember { mutableStateOf(false) }
+    var youtube by remember { mutableStateOf(false) }
+    val visible = remember(lines, youtube) {
+        if (youtube) lines?.filter { "CineXDR-YT" in it } else lines
+    }
+    LaunchedEffect(revision) {
+        lines = null
+        lines = store.platform.logs()
+    }
+    LaunchedEffect(youtube, revision) { list.scrollToItem(0) }
+    if (store.platform.keys) LaunchedEffect(Unit) { first.take() }
+    Box(Modifier.fillMaxSize().ground(), Alignment.TopCenter) {
+        Margins(150.dp, 70.dp) {
+            val middle = centred(780.dp, edge)
+            LazyColumn(Modifier.fillMaxSize().then(middle.modifier).focusGroup().scrollBar(list), list,
+                contentPadding = PaddingValues(middle.side, 28.dp + barHeight(), middle.side, 120.dp)) {
+                item { SettingHead(Part.Logs, nav, tr("Recent app activity kept by Android. Review before sharing.")) }
+                item {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(tr("Look again"), Icons.refresh, modifier = Modifier.weight(1f).focusRequester(first), enabled = lines != null) { revision++ }
+                        Button(tr("Share logs"), look = Look.Primary, modifier = Modifier.weight(1f), enabled = !visible.isNullOrEmpty() && !sharing) {
+                            val snapshot = visible.orEmpty()
+                            sharing = true
+                            scope.launch {
+                                try {
+                                    if (!store.platform.shareLogs(snapshot)) store.notice = tr("Couldn't share logs")
+                                } finally { sharing = false }
+                            }
+                        }
+                    }
+                }
+                item {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pick(tr("Full logs"), !youtube, modifier = Modifier.weight(1f)) { youtube = false }
+                        Pick("YouTube", youtube, modifier = Modifier.weight(1f)) { youtube = true }
+                    }
+                }
+                val rows = visible.orEmpty()
+                if (visible == null) item { Busy() }
+                else if (rows.isEmpty()) item { Txt(tr("Nothing yet."), type.body) }
+                items(rows.size) { i ->
+                    val line = rows[rows.lastIndex - i]
+                    Box(Modifier.fillMaxWidth().pressable(8.dp) {}.padding(vertical = 5.dp)) {
+                        Txt(line, if ("CineXDR-YT" in line) type.small.copy(color = Ink.ivory) else type.small, maxLines = Int.MAX_VALUE)
+                    }
+                }
+            }
         }
     }
 }

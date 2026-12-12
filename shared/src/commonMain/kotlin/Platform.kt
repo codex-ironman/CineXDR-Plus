@@ -168,6 +168,7 @@ interface Platform {
     val version: String
     /** What the app has said lately, oldest first. */
     suspend fun logs(): List<String>
+    suspend fun shareLogs(lines: List<String>): Boolean = false
     /** Extensions with something to say (by path) and its words: shown when it is time, as they draw it. */
     val notes: Map<String, String>
     fun showNotes(path: String)

@@ -219,10 +219,43 @@ class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Pla
          context.startActivity(view.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
     override suspend fun logs() = withContext(Dispatchers.IO) {
         runCatching {
-            val p = ProcessBuilder("logcat", "-d", "-v", "time", "-t", "1500", "--pid=${android.os.Process.myPid()}").redirectErrorStream(true).start()
-            // The system's own chatter is most of it.
-            p.inputStream.bufferedReader().useLines { l -> l.filter { x -> Regex("[WEF]/|CineXDR+|cs3").containsMatchIn(x) && !Regex("/(BufferQueue|Surface|OpenGL|Choreographer|MediaCodec|CCodec|BpBinder|ViewRoot|InputMethod|hw-Process)").containsMatchIn(x) }.toList().takeLast(400) }
+            val pid = android.os.Process.myPid()
+            val args = mutableListOf("logcat", "-d", "-v", "threadtime")
+            if (android.os.Build.VERSION.SDK_INT >= 24) args += "--pid=$pid"
+            val own = Regex("""^\S+\s+\S+\s+$pid\s+""")
+            val process = ProcessBuilder(args).redirectErrorStream(true).start()
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.filter { own.containsMatchIn(it) }.map(::safeLogLine).toList()
+                }
+            } finally { process.destroy() }
         }.getOrDefault(emptyList())
+    }
+
+    override suspend fun shareLogs(lines: List<String>): Boolean {
+        if (lines.isEmpty()) return false
+        return try {
+            val uri = withContext(Dispatchers.IO) {
+                val dir = File(context.cacheDir, "shared-logs").apply { mkdirs() }
+                val now = System.currentTimeMillis()
+                dir.listFiles()?.filter { now - it.lastModified() > 86_400_000L }?.forEach { it.delete() }
+                val file = File.createTempFile("CineXDR-logs-", ".txt", dir)
+                file.bufferedWriter().use { out ->
+                    out.appendLine("CineXDR+ $version | Android ${android.os.Build.VERSION.RELEASE}")
+                    lines.forEach { out.appendLine(it) }
+                }
+                androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.logs", file)
+            }
+            val host = activity?.get() ?: return false
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                clipData = android.content.ClipData.newRawUri("CineXDR logs", uri)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            host.startActivity(android.content.Intent.createChooser(send, tr("Share logs")))
+            true
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
     }
     override val version: String = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
     override fun pickSubtitle(onPicked: (Subtitle) -> Unit): Boolean = runCatching {

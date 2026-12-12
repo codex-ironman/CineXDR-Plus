@@ -17,6 +17,10 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <application android:name="dev.akash.cs3engine.android.ExtensionHostApplication" android:label="CineXDR+" android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner"
         android:theme="@style/App" android:usesCleartextTraffic="true" android:allowBackup="false" android:requestLegacyExternalStorage="true">
+        <provider android:name=".LogFileProvider" android:authorities="${applicationId}.logs"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/log_paths" />
+        </provider>
         <activity android:name=".GoogleLoginActivity" android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar" android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".AppActivity" android:exported="true" android:launchMode="singleTask" android:supportsPictureInPicture="true" android:resizeableActivity="true"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode|navigation">
