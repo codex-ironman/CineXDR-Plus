@@ -260,7 +260,7 @@ class MusicPlayer(
         if (n != null) start(n, 0) else { playing = false; positionMs = 0; audio?.pause(); tell() }
     }
 
-    private fun onFailed(why: String?) {
+    private suspend fun onFailed(why: String?) {
         val s = queue.now
         // The player couldn't play what YouTube gave: asked again another way, from where it stopped, before giving up on it.
         val yt = s?.let { source(it.source) } as? YouTubeMusic
