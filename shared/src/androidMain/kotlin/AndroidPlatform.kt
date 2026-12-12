@@ -75,6 +75,7 @@ class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Pla
         yt.audio(id, cookie, region ?: ytRegion(), ytLang())?.let(::ytFile)
     override suspend fun youTubeVideo(id: String, maxHeight: Int, cookie: String?): Pair<YouTubeFile, YouTubeFile?>? =
         yt.video(id, maxHeight, cookie, ytRegion(), ytLang())?.let { (v, a) -> ytFile(v) to a?.let(::ytFile) }
+    override fun youTubeWarm(id: String) = NewPipeYouTube.warm(id)
     override fun youTubeRefused(url: String) { if ("googlevideo.com" in url) yt.refusedUrl(url) }
     override suspend fun googleSignIn(): String? {
         GoogleSignIn.waiting?.complete(null)

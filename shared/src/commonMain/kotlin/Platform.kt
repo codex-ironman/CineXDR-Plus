@@ -141,6 +141,8 @@ interface Platform {
     suspend fun youTubeVideo(id: String, maxHeight: Int, cookie: String?): Pair<YouTubeFile, YouTubeFile?>? = null
     /** The player was refused this YouTube address: the way it was got is skipped a while. */
     fun youTubeRefused(url: String) {}
+    /** A YouTube video's streams asked for ahead (a finger came down on it), so it opens at once. */
+    fun youTubeWarm(id: String) {}
     /** Google's own sign-in page, for YouTube Music; the cookies it leaves, or null where there is none (or it was closed). */
     suspend fun googleSignIn(): String? = null
     fun socket(url: String, onText: (String) -> Unit, onEnd: (code: Int) -> Unit): Socket

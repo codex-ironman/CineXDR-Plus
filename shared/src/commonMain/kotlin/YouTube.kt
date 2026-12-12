@@ -23,7 +23,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.async
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import kotlinx.serialization.json.*
 
 /** YouTube's videos, played in the app's own player: a title of this source, its data "yt:" and the video's id. */
@@ -45,12 +47,10 @@ fun playYouTube(store: Store, v: YouTubeVideo): Screen {
 /** What a YouTube title plays: NewPipe's streams, each size with its sound beside it; else YouTube's own small ones. */
 suspend fun youTubeStreams(platform: Platform, trailers: Trailers, data: String): Streams = kotlinx.coroutines.coroutineScope {
     val id = data.removePrefix("yt:")
-    // Asked both ways at once: NewPipe's every size and language, and BitChord's way (InnerTubeX) as one to fall back on.
-    val other = async { runCatching { platform.youTubeVideo(id, 1080, null) }.getOrNull() }
+    // NewPipe's every size and language first; BitChord's way (InnerTubeX) only where NewPipe found nothing, so nothing waits on it.
     val m = runCatching { platform.youTube(id) }.getOrNull()
-    // NewPipe's came: the other way is waited for only a moment more, so the video isn't kept waiting.
     val ok = m != null && (m.videos.isNotEmpty() || m.live != null)
-    val got = if (ok) kotlinx.coroutines.withTimeoutOrNull(2_500) { other.await() }.also { if (it == null) other.cancel() } else other.await()
+    val got = if (ok) null else runCatching { platform.youTubeVideo(id, 1080, null) }.getOrNull()
     val extra = got?.let { (v, a) ->
         listOf(Stream("YouTube " + tr("HD (other way)"), v.url, 1080, "VIDEO", v.headers, false, audio = a?.let { listOf(AudioFile(tr("Original"), it.url)) }.orEmpty(), from = "YouTube"))
     }.orEmpty()
@@ -266,10 +266,17 @@ fun YouTubeScreen(nav: Nav) {
     }
 }
 
+/** As a finger comes down on a video its streams are asked for, so its page plays at once. */
+@Composable
+internal fun Modifier.warmsYouTube(id: String): Modifier {
+    val p = LocalStore.current.platform
+    return pointerInput(id) { awaitEachGesture { awaitFirstDown(false, androidx.compose.ui.input.pointer.PointerEventPass.Initial); p.youTubeWarm(id) } }
+}
+
 @Composable
 private fun VideoCard(v: YouTubeVideo, wide: Boolean, onClick: () -> Unit) {
     val type = LocalType.current
-    Column(Modifier.fillMaxWidth().pressable(if (wide) 14.dp else 0.dp, onClick = onClick)) {
+    Column(Modifier.fillMaxWidth().warmsYouTube(v.id).pressable(if (wide) 14.dp else 0.dp, onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16 / 9f)) {
             BoxWithConstraints(Modifier.fillMaxSize()) { Poster(youTubeTitle(v), maxWidth, maxHeight, Modifier, v.art, if (wide) 14.dp else 0.dp) }
             val tag = if (v.live) tr("LIVE") else v.length
@@ -299,7 +306,7 @@ private fun ShortsRow(shorts: List<YouTubeVideo>, play: (YouTubeVideo) -> Unit) 
         androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(shorts.size) { i ->
                 val v = shorts[i]
-                Box(Modifier.width(160.dp).height(284.dp).pressable(12.dp) { play(v) }) {
+                Box(Modifier.width(160.dp).height(284.dp).warmsYouTube(v.id).pressable(12.dp) { play(v) }) {
                     Poster(youTubeTitle(v), 160.dp, 284.dp, Modifier, v.art, 12.dp)
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, .6f to Color.Transparent, 1f to Color.Black.copy(alpha = .8f)), RoundedCornerShape(12.dp)))
                     Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {

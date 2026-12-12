@@ -93,9 +93,11 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
         ))
     }
 
+    // Clear of the status bar even where it is hidden, as YouTube's app keeps it.
+    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Column(Modifier.fillMaxSize().ground()) {
         // The picture: the video, and its buttons over it while they show.
-        Box(Modifier.fillMaxWidth().background(Color.Black).statusBarsPadding().then(if (wide) Modifier.heightIn(max = 520.dp) else Modifier).aspectRatio(16 / 9f)
+        Box(Modifier.padding(top = maxOf(bar, 30.dp) + 6.dp).fillMaxWidth().background(Color.Black).then(if (wide) Modifier.heightIn(max = 520.dp) else Modifier).aspectRatio(16 / 9f)
             .pointerInput(Unit) { detectTapGestures(
                 onTap = { controls = !controls; touched++ },
                 onDoubleTap = { o -> val back = o.x < size.width / 2; player.seekTo((player.positionMs + if (back) -10_000 else 10_000).coerceAtLeast(0)); controls = true; touched++ },
@@ -184,7 +186,7 @@ private fun SeekLine(p: Player, modifier: Modifier = Modifier, thin: Boolean = f
 @Composable
 private fun NextRow(v: YouTubeVideo, onClick: () -> Unit) {
     val type = LocalType.current
-    Row(Modifier.fillMaxWidth().pressable(10.dp, onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().warmsYouTube(v.id).pressable(10.dp, onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.width(168.dp).aspectRatio(16 / 9f)) {
             BoxWithConstraints(Modifier.fillMaxSize()) { Poster(youTubeTitle(v), maxWidth, maxHeight, Modifier, v.art, 10.dp) }
             val tag = if (v.live) tr("LIVE") else v.length

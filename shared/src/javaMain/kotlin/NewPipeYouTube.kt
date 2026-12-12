@@ -26,22 +26,36 @@ object NewPipeYouTube {
     private class Kept(val at: Long, val info: StreamInfo)
     private val kept = object : LinkedHashMap<String, Kept>(16, .75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Kept>?) = size > 40 }
 
-    /** Asked for sound alone: what plays after it isn't fetched. */
+    /** What plays after a video (YouTube's "next" page) is never read here and is the slowest ask of all: answered empty. */
     private val lean = ThreadLocal<Boolean>()
-    private fun info(id: String, sound: Boolean = false): StreamInfo {
-        val key = if (sound) "$id/a" else id
-        synchronized(kept) { (kept[id] ?: kept[key])?.takeIf { System.currentTimeMillis() - it.at < 3_600_000 }?.let { return it.info } }
-        init()
-        lean.set(sound)
-        val i = try { StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id") } finally { lean.set(false) }
-        synchronized(kept) { kept[key] = Kept(System.currentTimeMillis(), i) }
-        return i
+    /** One extraction per video at a time: a second asker (the page opening after a finger came down on it) waits on the first. */
+    private val asking = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<StreamInfo>>()
+    private fun info(id: String): StreamInfo {
+        synchronized(kept) { kept[id]?.takeIf { System.currentTimeMillis() - it.at < 3_600_000 }?.let { return it.info } }
+        val mine = java.util.concurrent.CompletableFuture<StreamInfo>()
+        val running = asking.putIfAbsent(id, mine)
+        if (running != null) return try { running.get(40, TimeUnit.SECONDS) } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
+        try {
+            init()
+            lean.set(true)
+            val i = try { StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id") } finally { lean.set(false) }
+            synchronized(kept) { kept[id] = Kept(System.currentTimeMillis(), i) }
+            mine.complete(i)
+            return i
+        } catch (e: Throwable) { mine.completeExceptionally(e); throw e } finally { asking.remove(id, mine) }
+    }
+
+    /** Asked ahead, as a finger comes down on a video: by the time its page opens, its streams are here. */
+    fun warm(id: String) {
+        synchronized(kept) { if (kept[id] != null) return }
+        if (asking.containsKey(id)) return
+        Thread { runCatching { info(id) } }.apply { isDaemon = true }.start()
     }
 
     private fun http(url: String?) = url != null && (url.startsWith("https://") || url.startsWith("http://"))
 
     suspend fun media(id: String, audioOnly: Boolean): YouTubeMedia? = withContext(Dispatchers.IO) {
-        val info = runCatching { info(id, audioOnly) }.getOrNull() ?: return@withContext null
+        val info = runCatching { info(id) }.getOrNull() ?: return@withContext null
         val audios = info.audioStreams.filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && http(it.content) }
         val plain = audios.filter { it.audioTrackType == null || it.audioTrackType == AudioTrackType.ORIGINAL }.ifEmpty { audios.filter { it.audioTrackType != AudioTrackType.DESCRIPTIVE } }.ifEmpty { audios }
         // Music wants the best sound; a video's picture goes best with AAC, which plays everywhere.
