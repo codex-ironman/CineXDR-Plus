@@ -79,6 +79,7 @@ data class Prefs(
     val openingStreams: Boolean = true,
     /** The size YouTube's videos open at, as last chosen in the player's Streams. */
     val ytQuality: Int = 1080,
+    val ytAuto: Boolean = true,
     /** Its age rating a moment as a video starts, where it has one. */
     val startRating: Boolean = true,
     /** The speed every video starts at; a watch party plays at 1. */

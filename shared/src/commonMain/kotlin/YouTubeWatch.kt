@@ -12,7 +12,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,9 +55,12 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
 
     // Each opening counted, so a failure (or a start that never comes) is answered once for each.
     var seq by remember(v.id) { mutableIntStateOf(0) }
+    var resumeAt by remember(v.id) { mutableLongStateOf(0L) }
+    var dragging by remember { mutableStateOf(false) }
     var openedAt by remember(v.id) { mutableLongStateOf(0L) }
     fun open(list: Streams, i: Int, fromMs: Long) {
         val l = list.links.getOrNull(i) ?: run { error = tr("This video can't be played now"); return }
+        resumeAt = fromMs
         at = i; error = null; seq++; openedAt = store.platform.now()
         player.open(l, list.subtitles, fromMs, store.prefs.software, 0, list.links)
     }
@@ -87,7 +93,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
         println("CineXDR-YT ${v.id}: streams after ${began.elapsedNow().inWholeMilliseconds} ms (${wayOf(got?.links?.firstOrNull())})")
         if (got == null || got.links.isEmpty()) { error = tr("This video can't be played now"); return@LaunchedEffect }
-        val list = got.copy(links = youTubeOrder(got.links, store.prefs.ytQuality))
+        val list = got.copy(links = youTubeOrder(got.links, store.prefs.youtubeLimit(store.platform.mobileData)))
         streams = list
         open(list, 0, store.progress(t)?.positionMs?.takeIf { it > 0 } ?: 0)
     }
@@ -97,6 +103,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     val tried = remember(v.id) { mutableSetOf<String>() }
     LaunchedEffect(v.id) {
         var handled = -1
+        var refreshed = false
         while (true) {
             delay(300)
             val l = streams ?: continue
@@ -105,7 +112,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
             val stalled = failed == null && !player.showing && store.platform.now() - openedAt > 15_000
             if (failed == null && !stalled) continue
             handled = seq
-            val from = player.positionMs.coerceAtLeast(0)
+            val from = youtubeResumeAt(player.showing, player.liveMs, resumeAt)
             val current = l.links.getOrNull(at)
             val way = wayOf(current)
             // Extraction already exhausted earlier clients before the initial stream was opened.
@@ -116,16 +123,25 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
             if (failed == Failure.Decode && at + 1 < l.links.size && wayOf(l.links[at + 1]) == way) { open(l, at + 1, from); continue }
             error = null
             var next: Streams? = null
-            for (w in youtubeClients.filter { it !in tried }) {
+            // Renew an expired direct link once, at the actual playback position.
+            if (way == "visionOS" && player.refusedHttp && !refreshed) {
+                refreshed = true
+                next = withTimeoutOrNull(4000L) { google.quickVideo(v.id) }?.let { fresh ->
+                    fresh.copy(links = fresh.links.filter { it.url != current?.url || it.audio != current?.audio }
+                        .map { it.copy(youtubeClient = way) })
+                }?.takeIf { it.links.isNotEmpty() }
+                if (handled != seq) continue
+            }
+            if (next == null) for (w in youtubeClients.filter { it !in tried }) {
                 tried += w
-                next = youtubeAttempt(store.platform, v.id, w, store.prefs.ytQuality.coerceIn(360, 1080),
+                next = youtubeAttempt(store.platform, v.id, w, store.prefs.youtubeLimit(store.platform.mobileData).coerceIn(360, 1080),
                     { google.cookieNow() }, { google.quickVideo(it) })
                 if (next != null) break
             }
             // A quality selection may have opened a new stream while extraction was running.
             if (handled != seq) continue
             if (next != null) {
-                val n = next.copy(links = youTubeOrder(next.links, store.prefs.ytQuality))
+                val n = next.copy(links = youTubeOrder(next.links, store.prefs.youtubeLimit(store.platform.mobileData)))
                 streams = n
                 open(n, 0, from)
             }
@@ -133,8 +149,32 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
             else error = tr("This video can't be played now")
         }
     }
+    LaunchedEffect(seq, player.buffering, player.going, store.prefs.ytAuto) {
+        if (!store.prefs.ytAuto || !player.buffering || !player.going) return@LaunchedEffect
+        delay(6500)
+        val list = streams ?: return@LaunchedEffect
+        if (!player.buffering || player.failure != null || error != null) return@LaunchedEffect
+        val lower = lowerYouTubeQuality(list.links, at) ?: return@LaunchedEffect
+        open(list, lower, youtubeResumeAt(player.showing, player.liveMs, resumeAt))
+    }
+    val small = store.platform.floating
+    val canMinimize = canPipOnBack(store.platform.canFloat && store.platform.androidHost, small, player.ended,
+        error != null || nav.sheet != null || nav.stack.lastOrNull() !== s)
+    fun back() {
+        if (canMinimize && store.platform.tryFloat()) controls = false else nav.pop()
+    }
+    store.platform.BackHandler(canMinimize) { back() }
+    if (store.platform.androidHost && store.platform.canFloat && nav.stack.lastOrNull() === s) {
+        DisposableEffect(player, player.going, player.ratio, player.showing, store.prefs.floatAway, error) {
+            store.platform.floats(Floats(store.prefs.floatAway && player.going && player.showing && error == null,
+                player.going, player.ratio, true, { player.toggle() }, { direction ->
+                    player.seekTo((player.liveMs + direction * 10000L).coerceIn(0L, player.durationMs.coerceAtLeast(0L)))
+                }))
+            onDispose { store.platform.floats(null) }
+        }
+    }
     // The buttons go after a little while it plays.
-    LaunchedEffect(touched, player.playing) { if (player.playing) { delay(3_000); controls = false } }
+    LaunchedEffect(touched, player.playing, dragging) { if (player.playing && !dragging) { delay(3_000); controls = false } }
     DisposableEffect(v.id) { onDispose {
         s.tappedAt = null
         if (player.durationMs > 0) store.watched(t, episode, player.positionMs, player.durationMs)
@@ -179,12 +219,25 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     }
     fun choices() {
         val list = streams ?: return
-        val heights = list.links.withIndex().filter { it.value.quality in 100..4400 }
+        val heights = list.links.withIndex().filter { it.value.type == "VIDEO" && it.value.quality in 100..4400 }
+        val automatic = store.prefs.ytAuto
+        val label = heights.firstOrNull { it.index == at }?.let { "${it.value.quality}p" }
+        val selected = if (automatic) listOfNotNull(tr("Auto"), label).joinToString(" · ") else label ?: tr("Auto")
         nav.sheet = Sheet(tr("Video settings"), null, listOfNotNull(
-            (tr("Quality") + "  ·  " + (list.links.getOrNull(at)?.quality?.takeIf { it in 100..4400 }?.let { "${it}p" } ?: tr("Auto"))) to {
-                nav.sheet = Sheet(tr("Quality"), null, heights.map { (i, l) -> "${l.quality}p" + (if (l.name.contains("other way")) "  (2)" else "") to {
-                    store.setPrefs { it.copy(ytQuality = l.quality) }; open(list, i, player.positionMs)
-                } }, heights.indexOfFirst { it.index == at })
+            (tr("Quality") + "  ·  " + selected) to {
+                val options = buildList<Pair<String, () -> Unit>> {
+                    add(tr("Auto") to {
+                        store.setPrefs { it.copy(ytAuto = true) }
+                        val best = youTubeOrder(list.links, store.prefs.youtubeLimit(store.platform.mobileData)).first()
+                        val index = list.links.indexOf(best)
+                        if (index != at) open(list, index, player.liveMs.coerceAtLeast(0))
+                    })
+                    for ((i, l) in heights) add("${l.quality}p" to {
+                        store.setPrefs { it.copy(ytQuality = l.quality, ytAuto = false) }
+                        if (i != at) open(list, i, player.liveMs.coerceAtLeast(0))
+                    })
+                }
+                nav.sheet = Sheet(tr("Quality"), null, options, if (automatic) 0 else 1 + heights.indexOfFirst { it.index == at })
             },
             player.audioTracks.takeIf { it.size > 1 }?.let { tracks -> (tr("Audio") + "  ·  " + (tracks.firstOrNull { it.on }?.label ?: "")) to {
                 nav.sheet = Sheet(tr("Audio"), null, tracks.map { tr0 -> tr0.label to { player.selectAudio(tr0.id) } }, tracks.indexOfFirst { it.on })
@@ -204,7 +257,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Column(Modifier.fillMaxSize().ground()) {
         // The picture: the video, and its buttons over it while they show.
-        Box(Modifier.padding(top = maxOf(bar, 30.dp) + 6.dp).fillMaxWidth().background(Color.Black).then(if (wide) Modifier.heightIn(max = 520.dp) else Modifier).aspectRatio(16 / 9f)
+        Box((if (small) Modifier.fillMaxSize().background(Color.Black) else Modifier.padding(top = maxOf(bar, 30.dp) + 6.dp).fillMaxWidth().background(Color.Black).then(if (wide) Modifier.heightIn(max = 520.dp) else Modifier).aspectRatio(16 / 9f))
             .pointerInput(Unit) { detectTapGestures(
                 onTap = { controls = !controls; touched++ },
                 onDoubleTap = { o -> val back = o.x < size.width / 2; player.seekTo((player.positionMs + if (back) -10_000 else 10_000).coerceAtLeast(0)); controls = true; touched++ },
@@ -215,9 +268,9 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
                 if (error == null) Busy(Modifier.align(Alignment.Center))
             }
             error?.let { Txt(it, type.label.copy(color = Color.White), Modifier.align(Alignment.Center).background(Color(0xCC000000), RoundedCornerShape(10.dp)).padding(12.dp), 2) }
-            if (controls && error == null) {
+            if (!small && controls && error == null) {
                 Box(Modifier.fillMaxSize().background(Color(0x66000000)))
-                Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(40.dp).pressable(20.dp) { nav.pop() }, Alignment.Center) { Icon(PlayerIcons.back, 22.dp, Color.White) }
+                Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(40.dp).pressable(20.dp) { back() }, Alignment.Center) { Icon(PlayerIcons.back, 22.dp, Color.White) }
                 Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(40.dp).pressable(20.dp) { touched++; choices() }, Alignment.Center) { Icon(Icons.settings, 22.dp, Color.White) }
                 Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(36.dp), Alignment.CenterVertically) {
                     Box(Modifier.size(44.dp).pressable(22.dp) { touched++; player.seekTo((player.positionMs - 10_000).coerceAtLeast(0)) }, Alignment.Center) { Icon(PlayerIcons.replay, 26.dp, Color.White) }
@@ -229,11 +282,12 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
                         WatchClock(player, Modifier.weight(1f))
                         Box(Modifier.size(36.dp).pressable(18.dp) { full() }, Alignment.Center) { Icon(PlayerIcons.full, 22.dp, Color.White) }
                     }
-                    SeekLine(player) { touched++; player.seekTo(it) }
+                    SeekLine(player, onDrag = { dragging = it }) { touched++; player.seekExactly(it) }
                 }
-            } else if (player.durationMs > 0) SeekLine(player, Modifier.align(Alignment.BottomCenter), thin = true) {}
+            } else if (!small && player.durationMs > 0) SeekLine(player, Modifier.align(Alignment.BottomCenter), thin = true,
+                onDrag = { dragging = it }) { touched++; player.seekExactly(it) }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+        if (!small) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().pressable(0.dp) { more = !more }.padding(horizontal = 14.dp, vertical = 12.dp)) {
                     Txt(v.title, type.label.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold), maxLines = if (more) 6 else 2)
@@ -285,17 +339,33 @@ private fun WatchClock(p: Player, modifier: Modifier) {
 
 /** How far it has played, and a finger along it to go elsewhere. */
 @Composable
-private fun SeekLine(p: Player, modifier: Modifier = Modifier, thin: Boolean = false, onSeek: (Long) -> Unit) {
-    var now by remember { mutableLongStateOf(p.positionMs) }
-    LaunchedEffect(p) { while (true) { now = p.positionMs; delay(250) } }
-    var w by remember { mutableIntStateOf(1) }
-    val part = if (p.durationMs > 0) (now.toFloat() / p.durationMs).coerceIn(0f, 1f) else 0f
+private fun SeekLine(p: Player, modifier: Modifier = Modifier, thin: Boolean = false, onDrag: (Boolean) -> Unit, onSeek: (Long) -> Unit) {
+    var held by remember(p) { mutableLongStateOf(-1L) }
+    val seek by rememberUpdatedState(onSeek)
+    val drag by rememberUpdatedState(onDrag)
     val red = Color(0xFFFF0033)
-    Box(modifier.fillMaxWidth().height(if (thin) 3.dp else 22.dp).onSizeChanged { w = it.width }
-        .then(if (thin) Modifier else Modifier.pointerInput(p) { detectTapGestures { o -> if (p.durationMs > 0) onSeek((o.x / w * p.durationMs).toLong()) } }), Alignment.CenterStart) {
-        Box(Modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = .3f)))
-        Box(Modifier.fillMaxWidth(part).height(3.dp).background(red))
-        if (!thin) Box(Modifier.fillMaxWidth(part).wrapContentWidth(Alignment.End)) { Box(Modifier.size(12.dp).background(red, CircleShape)) }
+    DisposableEffect(p) { onDispose { drag(false) } }
+    Box(modifier.fillMaxWidth().height(48.dp).pointerInput(p) {
+        detectTapGestures { if (p.durationMs > 0) seek(seekTarget(it.x, size.width, p.durationMs)) }
+    }.pointerInput(p) {
+        detectHorizontalDragGestures(
+            onDragStart = { drag(true); held = seekTarget(it.x, size.width, p.durationMs) },
+            onDragEnd = { if (p.durationMs > 0 && held >= 0) seek(held); held = -1; drag(false) },
+            onDragCancel = { held = -1; drag(false) }
+        ) { change, _ -> change.consume(); held = seekTarget(change.position.x, size.width, p.durationMs) }
+    }) {
+        Canvas(Modifier.fillMaxSize()) {
+            val active = held >= 0
+            val fraction = (if (active) held else p.positionMs).toFloat() / p.durationMs.coerceAtLeast(1)
+            val x = size.width * fraction.coerceIn(0f, 1f)
+            val y = if (thin && !active) size.height - 2.dp.toPx() else size.height / 2
+            val h = (if (active) 10.dp else if (thin) 4.dp else 7.dp).toPx()
+            drawLine(Color.White.copy(alpha = .34f), Offset(0f,y), Offset(size.width,y), h, StrokeCap.Round)
+            drawLine(red, Offset(0f,y), Offset(x,y), h, StrokeCap.Round)
+            if (!thin || active) drawCircle(red, (if (active) 13.dp else 10.dp).toPx(), Offset(x,y))
+        }
+        if (held >= 0) Txt(clock(held), LocalType.current.small.copy(color = Color.White),
+            Modifier.align(Alignment.TopCenter).offset(y = (-16).dp).background(Color.Black, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp))
     }
 }
 

@@ -380,8 +380,14 @@ class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Pla
         a.requestedOrientation = when (way) { Way.Wide -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE; Way.Tall -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT; null -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
     override val canFloat = !isTv && android.os.Build.VERSION.SDK_INT >= 26 && context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
-    override fun float() {
-        if (android.os.Build.VERSION.SDK_INT >= 26 && canFloat) { hold(null); if (runCatching { activity?.get()?.enterPictureInPictureMode(window(floats)) }.getOrNull() != true) hold(way) }
+    override fun float() { tryFloat() }
+    override fun tryFloat(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 26 || !canFloat) return false
+        hold(null)
+        val entered = runCatching { activity?.get()?.enterPictureInPictureMode(window(floats)) }.getOrNull() == true
+        if (!entered) hold(way)
+        android.util.Log.i("CineXDR+", "PiP request accepted=$entered")
+        return entered
     }
     // A floating window held wide kept the phone turned for it: the home screen spun between wide and tall and went
     // black. It floats free, and is held as it was when it fills the screen again.
@@ -749,6 +755,9 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
     override val liveMs get() = exo.currentPosition
     override var ended by mutableStateOf(false); private set
     override var failure by mutableStateOf<Failure?>(null); private set
+    override var refusedHttp = false
+        private set
+    private var youtubeFile = false
     override var height by mutableIntStateOf(0); private set
     override var shape by mutableStateOf<Way?>(null); private set
     override var showing by mutableStateOf(false); private set
@@ -889,10 +898,14 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
                 return
             }
             // A playlist behind an address that doesn't say so (an add-on's own proxy): opened once more as one, as other players find by looking.
-            if (!showing && !asList && e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED && of.currentMediaItem?.localConfiguration?.mimeType == null) {
+            if (!youtubeFile && !showing && !asList && e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED && of.currentMediaItem?.localConfiguration?.mimeType == null) {
                 asList = true
                 of.currentMediaItem?.let { of.setMediaItem(it.buildUpon().setMimeType(MimeTypes.APPLICATION_M3U8).build(), of.currentPosition); of.prepare(); return }
             }
+            refusedHttp = youtubeFile && generateSequence<Throwable>(e) { it.cause }.take(10).any {
+                it is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException && it.responseCode in listOf(403, 410)
+            }
+            if (refusedHttp) readTime()
             failure = if (decode) Failure.Decode else Failure.Other
         }
         override fun onRenderedFirstFrame() { if (current) { if (!showing) android.util.Log.w("CineXDR+", "Picture ${System.currentTimeMillis() - openedAt} ms after opening: $steps"); startedAt = System.currentTimeMillis(); showing = true } }
@@ -1026,6 +1039,8 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
     }
     override fun open(stream: Stream, subtitles: List<Subtitle>, startMs: Long, software: Boolean, maxHeight: Int, others: List<Stream>) {
         openedAt = System.currentTimeMillis(); steps = ""; android.util.Log.w("CineXDR+", "Opening ${stream.type} ${stream.quality}")
+        refusedHttp = false
+        youtubeFile = stream.youtubeClient != null && stream.type == "VIDEO"
         quiet = 0; stuckSince = 0; playedSince = 0; failure = null; ended = false; showing = false; startedAt = 0; mayRepeat = true; height = 0; asList = false
         if (software != this.software) { val old = exo; this.software = software; exo = build(software); old.release(); exo.setPlaybackSpeed(speed); applyBoost() }
         mobileAudio = null

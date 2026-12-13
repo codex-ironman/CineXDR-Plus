@@ -267,6 +267,7 @@ private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
     DisposableEffect(episode.data) { onDispose { store.stopScrapers(); gathering?.cancel() } }
     // Low on memory, the other sources stop being asked once a picture shows.
     LaunchedEffect(loaded) { if (weak && loaded != null) gathering?.cancel() }
+    var skipRejectedClient by remember(episode.data) { mutableStateOf(false) }
     LaunchedEffect(episode.data, refresh) {
         gathering?.cancel(); origin.clear(); judged.clear()
         lastFailed = false
@@ -299,10 +300,14 @@ private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
                 return@LaunchedEffect
             }
             fromLast = false
-            val got = given?.first ?: store.streams(s.title, episode.data)
+            val got = given?.first ?: if (s.title.source == YOUTUBE && skipRejectedClient) {
+                skipRejectedClient = false
+                youTubeStreams(store.platform, store.trailers, episode.data, prefs.youtubeLimit(store.platform.mobileData).coerceIn(360, 1080),
+                    { store.music.sources.youtube.cookieNow() })
+            } else store.streams(s.title, episode.data)
             if (given == null && got.links.isNotEmpty()) store.used(s.title.source, null)
             val list = rank(kept(got.links, asked, prefs.hide), most).let { l -> if (given == null) l else listOf(given.second) + l.filter { it.url != given.second.url } }
-                .let { l -> if (s.title.source == YOUTUBE && given == null) youTubeOrder(l, prefs.ytQuality) else l }
+                .let { l -> if (s.title.source == YOUTUBE && given == null) youTubeOrder(l, prefs.youtubeLimit(store.platform.mobileData)) else l }
             if (list.isEmpty()) { streams = got; if (lookElsewhere()) streams?.let { start(it, Attempt(0, prefs.software), if (episode.data == s.opening) s.startMs else 0) } else error = store.onlyTorrents(episode.data) ?: tr("No streams found, here or in your other sources.") }
             else {
                 // Where its own server says it was left, in another of its apps, unless it was watched here.
@@ -366,7 +371,16 @@ private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
             heard = u
             val list = streams ?: return@collect
             if (why == null) return@collect
-            val at = maxOf(player.positionMs, lastAt)
+            val at = if (s.title.source == YOUTUBE) youtubeResumeAt(player.showing, player.liveMs, lastAt) else maxOf(player.positionMs, lastAt)
+            if (s.title.source == YOUTUBE && local.refusedHttp && list.links.getOrNull(attempt.stream)?.youtubeClient == "visionOS") {
+                store.music.sources.youtube.forgetVideo(s.title.url.removePrefix("yt:"))
+                if (refresh <= 1) {
+                    skipRejectedClient = refresh == 1
+                    lastAt = at
+                    refresh++
+                    return@collect
+                }
+            }
             // The host didn't play it; one this device can't decode, or a kept link that has aged, says nothing of the host.
             if (why != Failure.Decode && !fromLast) judge(list.links.getOrNull(attempt.stream), false)
             tried += attempt
@@ -510,10 +524,27 @@ private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
     // Locked, only its own button opens it.
     store.platform.BackHandler(locked) { touched++ }
 
-    // Back on a video that is up drops it into a floating window (picture-in-picture) instead of closing it,
-    // the same as the float button and as leaving by Home. Only when nothing else would take the press
-    // (no cast list, menu, up-next, lock, or showing controls on a playing video) and floating is possible.
-    store.platform.BackHandler(store.platform.canFloat && player.showing && error == null && !away && !store.platform.floating && !castList && !menu && !upNext && !locked && !(controls && player.playing)) { controls = false; store.platform.float() }
+    val youtube = s.title.source == YOUTUBE
+    val canMinimize = canPipOnBack(store.platform.canFloat, store.platform.floating, player.ended,
+        away || player.casting || castList || menu || upNext || locked || nav.sheet != null || error != null ||
+            (!youtube && (!player.showing || (controls && player.playing))))
+    fun backFromPlayer() {
+        if (canMinimize) {
+            controls = false
+            if (store.platform.tryFloat()) return
+        }
+        nav.pop()
+    }
+    store.platform.BackHandler(canMinimize) { backFromPlayer() }
+
+    LaunchedEffect(opens, player.buffering, player.going, prefs.ytAuto) {
+        if (!youtube || !prefs.ytAuto || !player.going || !player.buffering || player.casting) return@LaunchedEffect
+        delay(6500)
+        val list = streams ?: return@LaunchedEffect
+        if (player.failure != null || error != null || !player.buffering || player.casting) return@LaunchedEffect
+        val lower = lowerYouTubeQuality(list.links, attempt.stream) ?: return@LaunchedEffect
+        start(list, Attempt(lower, attempt.software), youtubeResumeAt(player.showing, player.liveMs, lastAt))
+    }
 
     // Presses add up, and the video moves once they stop: a jump for each would drop one download after another.
     var aim by remember { mutableLongStateOf(-1L) }
@@ -720,7 +751,7 @@ private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
         if (small) { if (desk) SmallControls(player, onToggle = { toggle() }, onBack = { store.platform.unfloat() }, onClose = { store.platform.unfloat(); nav.pop() }) } else if (locked) { if (controls) Box(Modifier.align(Alignment.TopCenter).padding(top = store.platform.topBar).safeDrawingPadding().padding(top = 24.dp).pressable(24.dp) { locked = false; touched++ }.background(Color(0xE6101216), RoundedCornerShape(24.dp)).height(48.dp).padding(horizontal = 20.dp), Alignment.Center) { Row(Modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Icon(PlayerIcons.unlock, 18.dp, Color.White); Txt(tr("Unlock"), type.label.copy(color = Color.White)) } } }
         else if ((store.platform.hasTouch || desk) && player.showing && controls && (!menu || (quick != null && panel == null)) && error == null) TouchControls(
             s.title, episode, player, { if (aim >= 0) aim else player.positionMs }, skips, s.index > 0, hasNext, prefs.step,
-            onBack = { nav.pop() }, onSeek = { aim = -1; seek(it); touched++ }, onStep = { step(it) }, onToggle = { toggle(); touched++ }, onTurn = { if (mine()) go(s.index + it) }, onHold = { touched++ },
+            onBack = { if (youtube) backFromPlayer() else nav.pop() }, onSeek = { aim = -1; seek(it); touched++ }, onStep = { step(it) }, onToggle = { toggle(); touched++ }, onTurn = { if (mine()) go(s.index + it) }, onHold = { touched++ },
             onParty = { nav.partyPlay = null; nav.party = it }, onFloat = { controls = false; store.platform.float() }, onRotate = { held = true; way = if (way == Way.Wide) Way.Tall else Way.Wide; touched++ }, onLock = { locked = true; touched++ }, desk = desk, statsOn = showStats, onStats = toggleStats, onQuick = { quick = it }, onFit = fitNext, episodes = s.episodes.size > 1, onCast = castButton, casting = player.casting,
         ) { panel = it; lastPanel = it }
         else if (!store.platform.hasTouch && !desk && player.showing && (controls || menu || error != null)) Controls(
@@ -736,7 +767,7 @@ private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
         if (opening && small) Busy(Modifier.align(Alignment.Center)) else if (opening) Opening(s, episode, streams, reach, attempt, tried, menu, away, looking || waitingLate != null, player, s.art ?: details?.background, store.found(s.title)?.imdb ?: details?.ids?.get("imdb"),
             // With a mouse or a touch, any of them is played at once; a television chooses below.
             if (store.platform.hasTouch || desk) { i -> if (i != attempt.stream) { error = null; tried.clear(); streams?.let { start(it, Attempt(i, false), maxOf(player.positionMs, lastAt), true) } } } else null) else if (error == null && player.buffering) Busy(Modifier.align(Alignment.Center))
-        if ((store.platform.hasTouch || desk) && (opening || error != null) && !menu && !small) Box(Modifier.align(Alignment.TopStart).padding(top = store.platform.topBar).safeDrawingPadding().padding(start = 16.dp, top = 12.dp, end = 12.dp, bottom = 12.dp).pressable(25.dp) { nav.pop() }.background(Color(0x80101216), RoundedCornerShape(25.dp)).size(50.dp), Alignment.Center) { Icon(PlayerIcons.back, 24.dp, Color.White) }
+        if ((store.platform.hasTouch || desk) && (opening || error != null) && !menu && !small) Box(Modifier.align(Alignment.TopStart).padding(top = store.platform.topBar).safeDrawingPadding().padding(start = 16.dp, top = 12.dp, end = 12.dp, bottom = 12.dp).pressable(25.dp) { if (youtube) backFromPlayer() else nav.pop() }.background(Color(0x80101216), RoundedCornerShape(25.dp)).size(50.dp), Alignment.Center) { Icon(PlayerIcons.back, 24.dp, Color.White) }
         if (showStats && !small && !opening && error == null && !menu) {
             val seen = if (desk) Seen.Desk else if (store.platform.isTv || !store.platform.hasTouch) Seen.Tv else Seen.Phone
             // Below the top bar on a phone and a computer, where it doesn't move as the controls come and go; a television's top corner.
@@ -798,7 +829,19 @@ private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
                     onFile = { if (!store.platform.pickSubtitle { f -> add(f, "file") }) store.notice = tr("This device has nothing to choose a file with") },
                     onAudio = { t -> chosenAudio = true; player.selectAudio(t.id); store.setPrefs { it.copy(audio = t.label) } },
                     onDelay = { delayMs = it.coerceIn(-30_000, 30_000); player.delaySubtitles(delayMs) },
-                    onStream = { i -> if (s.title.source == YOUTUBE) streams?.links?.getOrNull(i)?.quality?.takeIf { it in 100..4400 }?.let { q -> store.setPrefs { it.copy(ytQuality = q) } }
+                    onAuto = {
+                        store.setPrefs { it.copy(ytAuto = true) }
+                        panel = null
+                        streams?.let { list ->
+                            val preferred = youTubeOrder(list.links, store.prefs.youtubeLimit(store.platform.mobileData)).firstOrNull()
+                            val index = list.links.indexOfFirst { it == preferred }
+                            if (index >= 0 && index != pick) {
+                                tried.clear()
+                                start(list, Attempt(index, attempt.software), player.liveMs.coerceAtLeast(0))
+                            }
+                        }
+                    },
+                    onStream = { i -> if (s.title.source == YOUTUBE) streams?.links?.getOrNull(i)?.quality?.takeIf { it in 100..4400 }?.let { q -> store.setPrefs { it.copy(ytQuality = q, ytAuto = false) } }
                         val at = player.positionMs; error = null; panel = null; tried.clear(); gathering?.cancel(); streams?.let { start(it, Attempt(i, false), at, true) } },
                     onSoftware = { val at = player.positionMs; error = null; panel = null; tried.clear(); streams?.let { start(it, Attempt(pick, !attempt.software), at, true) } },
                     onEpisode = { if (mine()) go(it) },
@@ -1097,7 +1140,7 @@ private fun Timeline(p: Player, now: () -> Long, skips: List<Skip>, onHold: ((Lo
     val look = if (held >= 0) held else over
     LaunchedEffect(look) { if (look >= 0) previews?.preview(look) }
     Box(Modifier.fillMaxWidth()) {
-    Box(Modifier.fillMaxWidth().height(if (onHold != null) 36.dp else 22.dp).pointerInput(Unit) { detectTapGestures { onSeek((p.durationMs * it.x / size.width).toLong()) } }.pointerInput(previews) {
+    Box(Modifier.fillMaxWidth().height(48.dp).pointerInput(Unit) { detectTapGestures { onSeek((p.durationMs * it.x / size.width).toLong()) } }.pointerInput(previews) {
         if (previews == null) return@pointerInput
         awaitPointerEventScope { while (true) { val e = awaitPointerEvent(); when (e.type) {
             androidx.compose.ui.input.pointer.PointerEventType.Enter, androidx.compose.ui.input.pointer.PointerEventType.Move -> if (e.changes.firstOrNull()?.type == androidx.compose.ui.input.pointer.PointerType.Mouse && p.durationMs > 0) over = (p.durationMs * (e.changes.first().position.x / size.width).coerceIn(0f, 1f)).toLong()
@@ -1105,7 +1148,7 @@ private fun Timeline(p: Player, now: () -> Long, skips: List<Skip>, onHold: ((Lo
         } } }
     }.pointerInput(Unit) {
         detectHorizontalDragGestures({ held = (p.durationMs * it.x / size.width).toLong() }, { if (held >= 0) onSeek(held.coerceIn(0, p.durationMs)); held = -1 }, { held = -1 }) { c, by -> c.consume(); held = (held + (p.durationMs * by / size.width).toLong()).coerceIn(0, p.durationMs); hold?.invoke(held) }
-    }.drawBehind { line(p, if (held >= 0) held else now(), skips, 6.dp.toPx(), 8.dp.toPx()) })
+    }.drawBehind { line(p, if (held >= 0) held else now(), skips, 8.dp.toPx(), (if (held >= 0) 13.dp else 10.dp).toPx()) })
     if (previews != null && look >= 0 && p.durationMs > 0) Preview(previews, look, look.toFloat() / p.durationMs, p.ratio)
     }
 }

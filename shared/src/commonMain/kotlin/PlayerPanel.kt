@@ -27,7 +27,7 @@ enum class Panel(val word: String) { Quality("Quality"), Episodes("Episodes"), S
 /** Everything there is to choose while a video plays. */
 class PanelActions(
     val onSubtitle: (Track?) -> Unit, val onOnline: (Subtitle) -> Unit, val onFile: () -> Unit, val onAudio: (Track) -> Unit, val onDelay: (Long) -> Unit,
-    val onStream: (Int) -> Unit, val onSoftware: () -> Unit, val onEpisode: (Int) -> Unit, val onElsewhere: () -> Unit, val onFloat: () -> Unit, val onMore: () -> Unit,
+    val onAuto: () -> Unit, val onStream: (Int) -> Unit, val onSoftware: () -> Unit, val onEpisode: (Int) -> Unit, val onElsewhere: () -> Unit, val onFloat: () -> Unit, val onMore: () -> Unit,
     /** Times this person marked and sent were taken: they show and are offered here at once. */ val onSkipSent: (Skip) -> Unit = {},
 )
 
@@ -70,7 +70,9 @@ fun PlayerPanel(
                     }
                     title(tr("Streams"))
                     val links = streams?.links.orEmpty()
-                    items(links.size) { i -> Pick(links[i].name, i == pick, value = links[i].quality.takeIf { it > 0 }?.let { "${it}p" }) { act.onStream(i) } }
+                    val auto = s.title.source == YOUTUBE && prefs.ytAuto
+                    if (s.title.source == YOUTUBE) item { Pick(tr("Auto"), auto) { act.onAuto() } }
+                    items(links.size) { i -> Pick(links[i].name, !auto && i == pick, value = links[i].quality.takeIf { it > 0 }?.let { "${it}p" }) { act.onStream(i) } }
                     // Torrents it gave that can't play here: said, so that they aren't thought missing.
                     val off = store.leftOutOf(s.episodes[s.index].data)
                     if (off > 0) item { Pick(tr("Torrents not shown ({1})", off), false, note = store.leftOutWhy()) {} }

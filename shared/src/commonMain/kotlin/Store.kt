@@ -1088,7 +1088,7 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
     private fun subtitleOf(s: JsonObject): Subtitle? = Subtitle(s.str("lang")?.let(::plainLabel)?.ifEmpty { null } ?: tr("Subtitle"), s.str("url") ?: return null, s.map("headers").orEmpty())
     /** [quick]: to play, from what comes first (see [addonStreams], [soonest]); else all that is found. */
     private suspend fun find(t: Title, data: String, own: Boolean = true, heard: ((Stream?, Subtitle?) -> Unit)? = null, quick: Boolean = false): Streams {
-        if (t.source == YOUTUBE) return youTubeStreams(platform, trailers, data, prefs.ytQuality.coerceIn(360, 1080), { music.sources.youtube.cookieNow() }) { music.sources.youtube.quickVideo(it) }
+        if (t.source == YOUTUBE) return youTubeStreams(platform, trailers, data, prefs.youtubeLimit(platform.mobileData).coerceIn(360, 1080), { music.sources.youtube.cookieNow() }) { music.sources.youtube.quickVideo(it) }
         worked.load()
         if (t.source == DIRECT || t.source == LIVE) return directStreams(data)
         if (t.trailer) {

@@ -96,6 +96,7 @@ interface Platform {
     /** A small window over other apps, where there is one. */
     val canFloat: Boolean
     fun float()
+    fun tryFloat(): Boolean { if (!canFloat) return false; float(); return true }
     /** Out of the small window, where the app makes it itself (a computer's). */
     fun unfloat() {}
     /** The small window moved with the mouse: [start] as the drag begins, then each step of it. */
@@ -287,6 +288,7 @@ interface Player {
     val ended: Boolean
     /** Set when the stream can't go on; null again once another opens. */
     val failure: Failure?
+    val refusedHttp: Boolean get() = false
     val height: Int
     /** The picture's, once it is known. */
     val shape: Way? get() = null
