@@ -510,6 +510,11 @@ private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
     // Locked, only its own button opens it.
     store.platform.BackHandler(locked) { touched++ }
 
+    // Back on a video that is up drops it into a floating window (picture-in-picture) instead of closing it,
+    // the same as the float button and as leaving by Home. Only when nothing else would take the press
+    // (no cast list, menu, up-next, lock, or showing controls on a playing video) and floating is possible.
+    store.platform.BackHandler(store.platform.canFloat && player.showing && error == null && !away && !store.platform.floating && !castList && !menu && !upNext && !locked && !(controls && player.playing)) { controls = false; store.platform.float() }
+
     // Presses add up, and the video moves once they stop: a jump for each would drop one download after another.
     var aim by remember { mutableLongStateOf(-1L) }
     val party = store.party
