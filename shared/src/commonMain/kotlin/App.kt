@@ -49,6 +49,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Where a person stopped, to play at once. */
 fun resume(p: Progress): Screen = if (p.title.type == NovelParts.KIND) Screen.Novel(p.title, listOf(Episode(p.episode, p.season, p.number, p.data, null, null, null)), 0, p.within, partial = true) else if (p.title.type == MangaParts.KIND) Screen.Read(p.title, listOf(Episode(p.episode, p.season, p.number, p.data, null, null, null)), 0, p.positionMs.toInt(), partial = true, startWithin = p.within) else Screen.Play(p.title, listOf(Episode(p.episode, p.season, p.number, p.data, null, null, null)), 0, if (p.title.type == "Live") 0 else p.positionMs, p.art, partial = true)
@@ -396,12 +398,25 @@ fun App(store: Store) {
                 if (nav.stack.lastOrNull() is Screen.Play) { nav.pop(); delay(300) }
                 nav.push(play)
             } }
-            // A newer CineXDR+: offered once, a while after it opens.
-            LaunchedEffect(store.entered) { if (store.entered) store.selfUpdate.quietly { r -> nav.sheet = updateSheet(store, r) } }
+            LaunchedEffect(store.entered, life) {
+                if (!store.entered) return@LaunchedEffect
+                if (store.platform.androidHost) {
+                    life.currentStateFlow.map { it == androidx.lifecycle.Lifecycle.State.RESUMED }
+                        .distinctUntilChanged().collectLatest { active -> if (active) store.selfUpdate.foreground() }
+                } else store.selfUpdate.quietly { r -> nav.sheet = updateSheet(store, r) }
+            }
             val top = nav.stack.lastOrNull()
             val video = top is Screen.Play || top is Screen.YouTubeWatch
             // An extension's word about support, as it draws it: not over a video, nor over a question.
             val quiet = store.entered && !store.card && store.platform.own?.shown == null && !video && nav.sheet == null && nav.party == null && nav.link == null && nav.tip == null && !nav.developer
+            if (quiet && store.platform.androidHost && store.portal.state == Portal.State.In &&
+                top == null && nav.tab == Tab.Home && nav.mini == null && !nav.mediaOpen && !store.music.player.open) {
+                store.selfUpdate.found?.let { release ->
+                    val musicVisible = store.music.player.now != null && (store.music.player.playing || store.prefs.mediaNow == Media.Music)
+                    UpdateCapsule(store.selfUpdate, release, Modifier.align(Alignment.BottomCenter)
+                        .navigationBarsPadding().padding(bottom = (if (wide) 16.dp else 78.dp) + if (musicVisible) 78.dp else 0.dp))
+                }
+            }
             val due = if (quiet) store.noteDue else null
             LaunchedEffect(due) { if (due != null) { delay(1200); store.showNote(due) } }
             store.platform.own?.let { own -> Slides(own.shown) { sh, slide -> OwnScreen(own, sh, slide) } }
@@ -460,6 +475,22 @@ fun App(store: Store) {
             Notice(store, Modifier.align(Alignment.BottomCenter))
             if (store.party.active) PartyToasts()
             }
+        }
+    }
+}
+
+@Composable
+private fun UpdateCapsule(updates: Updates, release: Release, modifier: Modifier) {
+    val part = updates.part
+    val label = if (part < 0f) tr("Update") + "  ·  v" + release.version
+        else tr("Downloading") + "  " + (part * 100).toInt() + "%"
+    Box(modifier.heightIn(min = 48.dp).pressable(24.dp) {
+        if (part < 0f) updates.install(release)
+    }, contentAlignment = Alignment.Center) {
+        Row(Modifier.background(Ink.pandan, RoundedCornerShape(20.dp)).padding(horizontal = 14.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.download, 15.dp, Ink.on)
+            Txt(label, LocalType.current.label.copy(color = Ink.on, fontSize = 12.sp))
         }
     }
 }

@@ -29,6 +29,7 @@ class AndroidAudio(private val context: Context) : AudioOut {
     private var live = false
     private var controller: Any? = null
 
+    private val monitor = PlaybackMonitor("music")
     private val exo: ExoPlayer by lazy {
         val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okhttp3.OkHttpClient())
         // Each file asked with the headers its source gave (YouTube's want the name of the app it was given to).
@@ -43,6 +44,7 @@ class AndroidAudio(private val context: Context) : AudioOut {
         ExoPlayer.Builder(context).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(asked))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).build().apply {
+                addListener(monitor)
                 addListener(object : Media3Player.Listener {
                     override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                         if (reason == Media3Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && currentMediaItemIndex > 0) { removeMediaItems(0, currentMediaItemIndex); events?.followed() }
@@ -75,6 +77,10 @@ class AndroidAudio(private val context: Context) : AudioOut {
         main.postDelayed({
             if (MusicService.audio === this) {
                 runCatching { pos = exo.currentPosition; dur = exo.duration.takeIf { it != C.TIME_UNSET } ?: 0; going = exo.isPlaying; waiting = exo.playbackState == Media3Player.STATE_BUFFERING || exo.playWhenReady && exo.playbackState == Media3Player.STATE_IDLE }
+                if (waiting || going) {
+                    val host = exo.currentMediaItem?.localConfiguration?.uri?.host
+                    monitor.poll(exo, !live && host?.endsWith(".googlevideo.com") == true)
+                }
                 tick()
             }
         }, 250)

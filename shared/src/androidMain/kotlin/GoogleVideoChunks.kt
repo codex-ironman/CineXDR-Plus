@@ -38,8 +38,9 @@ class GoogleVideoChunks(private val up: DataSource) : DataSource {
 
     private fun next() {
         val n = minOf(piece, left)
+        open = true
         up.open(spec!!.buildUpon().setPosition(at).setLength(n).build())
-        inPiece = n; open = true
+        inPiece = n
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
@@ -52,7 +53,8 @@ class GoogleVideoChunks(private val up: DataSource) : DataSource {
             // The server gave less than asked: the next piece starts where it stopped.
             inPiece = 0L
         }
-        return C.RESULT_END_OF_INPUT
+        // Bytes still promised by clen: let Media3 resume loading rather than ending the song or video.
+        throw java.io.EOFException("Incomplete media range, $left bytes missing")
     }
 
     override fun getUri(): Uri? = up.uri ?: spec?.uri

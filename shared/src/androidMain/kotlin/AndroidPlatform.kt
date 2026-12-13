@@ -229,7 +229,7 @@ class AndroidPlatform(private val context: Context, scope: CoroutineScope) : Pla
                     lines.filter { own.containsMatchIn(it) }.map(::safeLogLine).toList()
                 }
             } finally { process.destroy() }
-        }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList()) + PlaybackHistory.snapshot()
     }
 
     override suspend fun shareLogs(lines: List<String>): Boolean {
@@ -817,6 +817,7 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
     private val sources by lazy { DefaultMediaSourceFactory(DefaultDataSource.Factory(context, source)).setSubtitleParserFactory(ReadingFactory) }
     /** A chip's decoder can also trip mid-film; the same stream is opened once more there before anything else. */
     private var mayRepeat = true
+    private val monitor = PlaybackMonitor("video")
     var exo by mutableStateOf(build(software)); private set
     private fun build(soft: Boolean): ExoPlayer {
         val renderers = object : NextRenderersFactory(context) {
@@ -840,6 +841,7 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
                 .apply { if (long) setBufferDurationsMs(50_000, 600_000, 1_000, 2_500) else setBufferDurationsMs(DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, 1_000, 2_500) }.build())
             .setAudioAttributes(heard, !muted)
             .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC).build().also { made ->
+                if (!preview) made.addListener(monitor)
                 made.addListener(Listener(made)); if (muted) made.volume = 0f
                 made.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
                     override fun onLoadCompleted(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, l: androidx.media3.exoplayer.source.LoadEventInfo, m: androidx.media3.exoplayer.source.MediaLoadData) {
@@ -934,7 +936,7 @@ private class ExoVideo(private val context: Context, http: OkHttpClient, private
         else if (now - stuckSince > 12_000 && quiet < 5) { quiet++; stuckSince = now; exo.seekToDefaultPosition(); exo.prepare() }
     }
     // Once everything above exists.
-    init { scope.launch { while (isActive) { readTime(); unstick(); delay(500) } } }
+    init { scope.launch { while (isActive) { readTime(); unstick(); if (!preview) monitor.poll(exo, youtubeFile); delay(500) } } }
 
     @Volatile private var delayUs = 0L
     /** The ids of the files made for this stream ([Subtitle.near]). */

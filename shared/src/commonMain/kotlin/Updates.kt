@@ -22,32 +22,51 @@ fun newerVersion(a: String, b: String): Boolean {
     return false
 }
 
-/** CineXDR+'s own updates: asked of GitHub once a day, put in place by the app where the device allows it. */
+/** CineXDR+'s own updates: checked via the portal and put in place by the app where the device allows it. */
 class Updates(private val store: Store, private val platform: Platform, private val scope: CoroutineScope) {
     var found by mutableStateOf<Release?>(null); private set
     var checking by mutableStateOf(false); private set
     /** 0 to 1 while it comes down; -1 otherwise. */
     var part by mutableFloatStateOf(-1f); private set
     var said by mutableStateOf<String?>(null); private set
+    private var checkedSuccessfully = false
     private val json = Json { ignoreUnknownKeys = true }
 
     /** Null when there is nothing newer; what went wrong comes as [said]. */
     suspend fun check(): Release? {
-        checking = true; said = null
+        if (checking || part >= 0f) return found
+        checking = true; checkedSuccessfully = false; said = null
         try {
-            val a = withTimeout(20_000) { platform.send(platform.updatesFrom ?: "${PORTAL_URL.trimEnd('/')}/api/app/releases", mapOf("Accept" to "application/vnd.github+json", "User-Agent" to "CineXDR/$APP_VERSION"), null) }
+            val a = withTimeoutOrNull(20_000) { platform.send(platform.updatesFrom ?: "${PORTAL_URL.trimEnd('/')}/api/app/releases", mapOf("Accept" to "application/vnd.github+json", "User-Agent" to "CineXDR/$APP_VERSION"), null) }
+                ?: run { said = tr("The update server can't be reached"); return null }
             if (a.code == 404) { found = null; said = tr("You have the newest version"); return null }
             if (a.code !in 200..299) { said = tr("The update server answered {1}", a.code); return null }
             val all = json.parseToJsonElement(a.text).jsonArray.map { it.jsonObject }.filter { it["draft"]?.jsonPrimitive?.booleanOrNull != true }
             val best = all.mapNotNull { o -> o["tag_name"]?.jsonPrimitive?.contentOrNull?.removePrefix("v")?.let { it to o } }.filter { newerVersion(it.first, APP_VERSION) }.maxWithOrNull { x, y -> if (newerVersion(x.first, y.first)) 1 else if (newerVersion(y.first, x.first)) -1 else 0 }
-            if (best == null) { found = null; said = tr("You have the newest version"); return null }
+            if (best == null) { checkedSuccessfully = true; found = null; said = tr("You have the newest version"); return null }
             val (v, o) = best
             val files = o["assets"]?.jsonArray.orEmpty().mapNotNull { x -> x.jsonObject.let { (it["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null) to (it["browser_download_url"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null) } }.toMap()
             val mine = platform.updateFile(files.keys.toList())
+            // A release can appear while Actions is still uploading the APKs.
+            if (platform.androidHost && mine == null) {
+                said = tr("Waiting for the Android update file")
+                return null
+            }
             val r = Release(v, o["body"]?.jsonPrimitive?.contentOrNull.orEmpty(), o["html_url"]?.jsonPrimitive?.contentOrNull ?: "https://github.com/$APP_REPO/releases", mine?.let { files[it] })
-            found = r; said = tr("CineXDR+ {1} is out", v)
+            checkedSuccessfully = true; found = r; said = tr("CineXDR+ {1} is out", v)
             return r
         } catch (e: CancellationException) { throw e } catch (_: Throwable) { said = tr("The update server can't be reached"); return null } finally { checking = false }
+    }
+
+    /** Each foreground session checks immediately. Retry a failed or incomplete response once. */
+    suspend fun foreground() {
+        while (currentCoroutineContext().isActive) {
+            if (!checking && part < 0f && check() == null && !checkedSuccessfully) {
+                delay(30_000)
+                check()
+            }
+            delay(15 * 60_000L)
+        }
     }
 
     /** Downloads it and puts it in place; where that can't be done here, its page. */
@@ -56,7 +75,7 @@ class Updates(private val store: Store, private val platform: Platform, private 
         if (part >= 0f) return
         part = 0f; said = tr("Downloading the update")
         scope.launch {
-            val error = try { platform.update(url) { p -> scope.launch { part = p } } } catch (e: CancellationException) { throw e } catch (t: Throwable) { t.message ?: tr("The update didn't download") }
+            val error = try { platform.update(url) { p -> scope.launch { if (part >= 0f) part = p.coerceIn(0f, 1f) } } } catch (e: CancellationException) { throw e } catch (t: Throwable) { t.message ?: tr("The update didn't download") }
             part = -1f
             if (error != null) { said = error; store.notice = error } else said = tr("CineXDR+ {1} is out", r.version)
         }
