@@ -4,8 +4,8 @@ import kotlin.test.*
 
 class YouTubeControlsTest {
     @Test fun autoAndManual() {
-        assertEquals(720, Prefs(ytQuality = 480).youtubeLimit(true))
-        assertEquals(1080, Prefs().youtubeLimit(false))
+        assertEquals(480, Prefs(ytQuality = 1080).youtubeLimit(true))
+        assertEquals(720, Prefs().youtubeLimit(false))
         assertEquals(480, Prefs(ytQuality = 480, ytAuto = false).youtubeLimit(false))
         val choices = listOf(1080, 360, 720, 480).map { Stream("", "$it", it, "VIDEO", emptyMap(), false) }
         assertEquals(2, lowerYouTubeQuality(choices, 0))

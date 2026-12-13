@@ -525,20 +525,28 @@ private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
     store.platform.BackHandler(locked) { touched++ }
 
     val youtube = s.title.source == YOUTUBE
-    val canMinimize = canPipOnBack(store.platform.canFloat, store.platform.floating, player.ended,
+    val toMini = youtube && store.platform.androidHost && !store.platform.isTv &&
+        nav.stack.getOrNull(nav.stack.lastIndex - 1) is Screen.YouTubeWatch
+    val canMinimize = canPipOnBack(toMini || (!youtube && store.platform.canFloat), store.platform.floating, player.ended,
         away || player.casting || castList || menu || upNext || locked || nav.sheet != null || error != null ||
             (!youtube && (!player.showing || (controls && player.playing))))
     fun backFromPlayer() {
         if (canMinimize) {
             controls = false
+            if (toMini) {
+                if (player.showing) (nav.stack.getOrNull(nav.stack.lastIndex - 1) as? Screen.YouTubeWatch)?.returnPosition = player.liveMs.coerceAtLeast(0)
+                nav.pop()
+                nav.minimizeWatch()
+                return
+            }
             if (store.platform.tryFloat()) return
         }
         nav.pop()
     }
     store.platform.BackHandler(canMinimize) { backFromPlayer() }
 
-    LaunchedEffect(opens, player.buffering, player.going, prefs.ytAuto) {
-        if (!youtube || !prefs.ytAuto || !player.going || !player.buffering || player.casting) return@LaunchedEffect
+    LaunchedEffect(opens, player.showing, player.buffering, player.going, prefs.ytAuto) {
+        if (!youtube || !player.showing || !prefs.ytAuto || !player.going || !player.buffering || player.casting) return@LaunchedEffect
         delay(6500)
         val list = streams ?: return@LaunchedEffect
         if (player.failure != null || error != null || !player.buffering || player.casting) return@LaunchedEffect

@@ -103,6 +103,7 @@ sealed interface Screen {
     }
     class YouTubeWatch(val video: YouTubeVideo) : Screen {
         // Include navigation and player construction. Returning from fullscreen is a separate start.
+        var returnPosition: Long? = null
         var tappedAt: kotlin.time.TimeMark? = kotlin.time.TimeSource.Monotonic.markNow()
     }
     /** Every live channel. */
@@ -249,7 +250,17 @@ class Nav {
     /** The card last opened (row and title), which takes the focus on coming back. */
     var opened by mutableStateOf<String?>(null)
     val stack = mutableStateListOf<Screen>()
-    fun push(s: Screen) { stack.add(s) }
+    var subscriptionsRevision by mutableIntStateOf(0)
+    var mini by mutableStateOf<Screen.YouTubeWatch?>(null)
+    fun minimizeWatch() {
+        val watch = stack.lastOrNull() as? Screen.YouTubeWatch ?: return
+        pop()
+        mini = watch
+    }
+    fun push(s: Screen) {
+        if (s is Screen.YouTubeWatch || s is Screen.Play) mini = null
+        stack.add(s)
+    }
     fun pop() { stack.removeLastOrNull() }
     /**
      * [s] goes, where it is the top: a page whose list or extension is gone leaves, once. One still drawn as it fades out
@@ -292,11 +303,12 @@ fun App(store: Store) {
             val wide = store.platform.isTv || maxWidth >= 720.dp
             val across = if (Lang.rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr
             CompositionLocalProvider(LocalWide provides wide, androidx.compose.ui.platform.LocalLayoutDirection provides across) {
-                val top = nav.stack.lastOrNull()
+                val watch = nav.stack.lastOrNull() as? Screen.YouTubeWatch
+                val top = nav.stack.getOrNull(nav.stack.lastIndex - if (watch == null) 0 else 1)
                 // A remote's Back is pressed often, and once too many: not out of the app by accident.
                 store.platform.BackHandler(store.platform.isTv && store.entered && top == null && nav.tab == Tab.Home) { nav.sheet = Sheet(tr("Leave CineXDR+?"), null, listOf(tr("Stay") to {}, tr("Leave") to { store.platform.leave() })) }
                 store.platform.BackHandler(store.entered && nav.mediaOpen) { nav.mediaOpen = false }
-                store.platform.BackHandler(store.entered && (top != null || nav.tab != Tab.Home)) { if (nav.stack.isNotEmpty()) nav.pop() else nav.tab = Tab.Home }
+                store.platform.BackHandler(store.entered && (nav.stack.isNotEmpty() || nav.tab != Tab.Home)) { if (nav.stack.isNotEmpty()) nav.pop() else nav.tab = Tab.Home }
                 val kept = key(nav) { rememberSaveableStateHolder() }
                 // Soft behind a poster that is held.
                 Box(Modifier.fillMaxSize().underLift(nav.lifter, store.motion == Motion.Full)) {
@@ -304,7 +316,7 @@ fun App(store: Store) {
                 if (store.ready && store.portal.state != Portal.State.In) PortalLogin(store.portal)
                 else if (store.ready) Entering(store.entered, store.motion == Motion.Full) { entered -> if (!entered) ProfilesScreen(nav, gate = true) else key(nav) {
                 // A page opened fades in growing a little, and one left fades back to what was under it; not on a television, with light graphics, or to or from a video.
-                val deep = nav.stack.size
+                val deep = nav.stack.size - if (watch == null) 0 else 1
                 val swap = store.motion == Motion.Full
                 val page = @Composable { top: Screen?, d: Int -> when (top) {
                     // Time goes to the right, whatever is read.
@@ -332,7 +344,7 @@ fun App(store: Store) {
                     Screen.PlayLink -> PlayLinkPage(nav)
                     Screen.StremioAddons -> StremioAddonsScreen(nav)
                     is Screen.ChannelOf -> kept.SaveableStateProvider("channel:$d:${top.creator.id ?: top.fromVideo}") { YouTubeChannelScreen(top, nav) }
-                    is Screen.YouTubeWatch -> CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) { YouTubeWatchScreen(top, nav) }
+                    is Screen.YouTubeWatch -> Unit // drawn above the browsing page
                     is Screen.LiveChannels -> kept.SaveableStateProvider("live") { LiveScreen(top, nav) }
                     is Screen.ExploreFind -> kept.SaveableStateProvider("explore find:${top.what}") { ExploreFindScreen(top, nav) }
                     is Screen.LiveCountries -> kept.SaveableStateProvider("live countries") { LiveCountriesScreen(top, nav) }
@@ -354,6 +366,14 @@ fun App(store: Store) {
                                 (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.scaleOut(grow, if (deeper) 1.03f else .96f))
                         }.apply { targetContentZIndex = if (deeper) 1f else 0f }
                     }, contentKey = { (t, d) -> "$d:" + (t?.let { it::class.simpleName } ?: "tabs") }) { Arrives(on = { deeper }) { page(it.first, it.second) } }
+                }
+                // Keep one player and one surface while the watch page shrinks over the feed.
+                (watch ?: nav.mini)?.let { video ->
+                    key(video) {
+                        CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                            YouTubeWatchScreen(video, nav)
+                        }
+                    }
                 }
                 } }
                 }

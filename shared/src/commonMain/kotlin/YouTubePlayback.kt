@@ -2,7 +2,7 @@ package com.cinexdr
 
 /** Direct YouTube files have one fixed height. Start conservatively on cellular. */
 internal fun Prefs.youtubeLimit(mobile: Boolean): Int =
-    if (!ytAuto) ytQuality else if (mobile) 720 else 1080
+    if (!ytAuto) ytQuality else if (mobile) 480 else 720
 
 internal fun lowerYouTubeQuality(links: List<Stream>, at: Int): Int? {
     val current = links.getOrNull(at)?.takeIf { it.type == "VIDEO" } ?: return null

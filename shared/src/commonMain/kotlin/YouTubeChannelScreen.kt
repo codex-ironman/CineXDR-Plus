@@ -98,6 +98,7 @@ fun YouTubeChannelScreen(screen: Screen.ChannelOf, nav: Nav) {
                     if (google.signIn()) store.notice = tr("Signed in. Tap Subscribe to continue.")
                 } else if (api.subscribe(page?.subscription ?: YouTubeChannel(id, null, null), null)) {
                     subscribed = true
+                    nav.subscriptionsRevision++
                     screen.page = screen.page?.copy(subscription = YouTubeChannel(id, true, null))
                     store.notice = tr("Subscribed")
                 } else store.notice = tr("Couldn't confirm subscription")
@@ -157,6 +158,54 @@ fun YouTubeChannelScreen(screen: Screen.ChannelOf, nav: Nav) {
                 }
             }
             indicator()
+        }
+    }
+}
+
+/** Channel membership is independent of the latest uploads. Keep the two requests separate. */
+@Composable
+internal fun SubscriptionChannels(nav: Nav, refresh: Int, session: Int, uploads: List<YouTubeVideo>) {
+    val store = LocalStore.current
+    val google = store.music.sources.youtube
+    val api = remember(google) { YouTubeVideos(store.platform) { google.youTubeAuth() } }
+    key(session, store.saved.profile, nav.subscriptionsRevision, refresh) {
+        var channels by remember { mutableStateOf(emptyList<YouTubeCreator>()) }
+        var token by remember { mutableStateOf<String?>(null) }
+        var request by remember { mutableIntStateOf(0) }
+        var loading by remember { mutableStateOf(true) }
+        var signedOut by remember { mutableStateOf(false) }
+        LaunchedEffect(request) {
+            loading = true
+            try {
+                val cursor = token
+                val page = if (cursor == null) api.feed("FEchannels") else api.more(cursor, "browse")
+                signedOut = page.loggedOut == true
+                if (!signedOut) {
+                    channels = (channels + page.channels).distinctBy { it.id }
+                    if (api.lastError == null) token = page.next?.takeUnless { it == cursor }
+                }
+            } finally { loading = false }
+        }
+        val visible = if (signedOut) emptyList() else channels.ifEmpty {
+            uploads.mapNotNull { v ->
+                val id = v.channelId?.takeIf { it.validChannelId() } ?: return@mapNotNull null
+                YouTubeCreator(id, v.channel ?: return@mapNotNull null, v.avatar)
+            }.distinctBy { it.id }
+        }
+        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            items(visible.size, key = { visible[it].id!! }) { index ->
+                val creator = visible[index]
+                Column(Modifier.width(84.dp).pressable(14.dp) { nav.push(Screen.ChannelOf(creator)) }.padding(5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChannelAvatar(creator.name, creator.avatar, 56.dp)
+                    Txt(creator.name, LocalType.current.small, Modifier, 1)
+                }
+            }
+            if (loading) item { Txt(tr("Loading channels…"), LocalType.current.small, Modifier.padding(12.dp)) }
+            else if (!signedOut && (token != null || api.lastError != null)) item {
+                Button(if (api.lastError != null) tr("Try again") else tr("More")) { request++ }
+            }
         }
     }
 }

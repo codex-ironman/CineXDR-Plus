@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -95,7 +96,8 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
         if (got == null || got.links.isEmpty()) { error = tr("This video can't be played now"); return@LaunchedEffect }
         val list = got.copy(links = youTubeOrder(got.links, store.prefs.youtubeLimit(store.platform.mobileData)))
         streams = list
-        open(list, 0, store.progress(t)?.positionMs?.takeIf { it > 0 } ?: 0)
+        open(list, 0, s.returnPosition ?: store.progress(t)?.positionMs?.takeIf { it > 0 } ?: 0)
+        s.returnPosition = null
     }
     // One that won't play, or doesn't start in 15 seconds: YouTube refused that way for this video (each of its sizes alike), so
     // the next way is asked: visionOS, NewPipe, InnerTubeX. A picture
@@ -149,22 +151,27 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
             else error = tr("This video can't be played now")
         }
     }
-    LaunchedEffect(seq, player.buffering, player.going, store.prefs.ytAuto) {
-        if (!store.prefs.ytAuto || !player.buffering || !player.going) return@LaunchedEffect
+    LaunchedEffect(seq, player.showing, player.buffering, player.going, store.prefs.ytAuto) {
+        if (!player.showing || !store.prefs.ytAuto || !player.buffering || !player.going) return@LaunchedEffect
         delay(6500)
         val list = streams ?: return@LaunchedEffect
         if (!player.buffering || player.failure != null || error != null) return@LaunchedEffect
         val lower = lowerYouTubeQuality(list.links, at) ?: return@LaunchedEffect
         open(list, lower, youtubeResumeAt(player.showing, player.liveMs, resumeAt))
     }
-    val small = store.platform.floating
-    val canMinimize = canPipOnBack(store.platform.canFloat && store.platform.androidHost, small, player.ended,
+    val mini = nav.mini === s && !store.platform.floating
+    val small = mini || store.platform.floating
+    val canMinimize = canPipOnBack(store.platform.androidHost && !store.platform.isTv, small, player.ended,
         error != null || nav.sheet != null || nav.stack.lastOrNull() !== s)
     fun back() {
-        if (canMinimize && store.platform.tryFloat()) controls = false else nav.pop()
+        if (canMinimize) {
+            controls = false
+            nav.minimizeWatch()
+            println("CineXDR-YT in-app mini player")
+        } else nav.pop()
     }
     store.platform.BackHandler(canMinimize) { back() }
-    if (store.platform.androidHost && store.platform.canFloat && nav.stack.lastOrNull() === s) {
+    if (store.platform.androidHost && store.platform.canFloat) {
         DisposableEffect(player, player.going, player.ratio, player.showing, store.prefs.floatAway, error) {
             store.platform.floats(Floats(store.prefs.floatAway && player.going && player.showing && error == null,
                 player.going, player.ratio, true, { player.toggle() }, { direction ->
@@ -203,6 +210,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
                 if (target?.subscribed == true) return@launch
                 if (target != null && !(about?.ownerName ?: v.channel).isNullOrBlank() && yt.subscribe(target, v.id)) {
                     confirmed = true
+                    nav.subscriptionsRevision++
                     store.notice = tr("Subscribed")
                 } else {
                     val link = target?.let { "https://www.youtube.com/channel/${it.id}" }
@@ -255,11 +263,15 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
 
     // Clear of the status bar even where it is hidden, as YouTube's app keeps it.
     val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    Column(Modifier.fillMaxSize().ground()) {
+    Box(Modifier.fillMaxSize()) {
+    val frame = if (mini) Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+        .padding(end = 10.dp, bottom = 86.dp).widthIn(max = 460.dp).fillMaxWidth(.56f)
+        .aspectRatio(16f / 9f).clip(RoundedCornerShape(13.dp)) else Modifier.fillMaxSize()
+    Column(frame.ground().pointerInput(Unit) { detectTapGestures { } }) {
         // The picture: the video, and its buttons over it while they show.
         Box((if (small) Modifier.fillMaxSize().background(Color.Black) else Modifier.padding(top = maxOf(bar, 30.dp) + 6.dp).fillMaxWidth().background(Color.Black).then(if (wide) Modifier.heightIn(max = 520.dp) else Modifier).aspectRatio(16 / 9f))
-            .pointerInput(Unit) { detectTapGestures(
-                onTap = { controls = !controls; touched++ },
+            .pointerInput(mini) { detectTapGestures(
+                onTap = { if (mini) nav.push(s) else controls = !controls; touched++ },
                 onDoubleTap = { o -> val back = o.x < size.width / 2; player.seekTo((player.positionMs + if (back) -10_000 else 10_000).coerceAtLeast(0)); controls = true; touched++ },
             ) }) {
             store.platform.Video(player, Modifier.fillMaxSize())
@@ -268,6 +280,16 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
                 if (error == null) Busy(Modifier.align(Alignment.Center))
             }
             error?.let { Txt(it, type.label.copy(color = Color.White), Modifier.align(Alignment.Center).background(Color(0xCC000000), RoundedCornerShape(10.dp)).padding(12.dp), 2) }
+            if (mini) {
+                Box(Modifier.align(Alignment.TopStart).size(44.dp).pressable(22.dp) { player.toggle() }
+                    .background(Color.Black.copy(alpha = .5f), CircleShape), Alignment.Center) {
+                    Icon(if (player.going) PlayerIcons.pause else PlayerIcons.play, 20.dp, Color.White)
+                }
+                Box(Modifier.align(Alignment.TopEnd).size(44.dp).pressable(22.dp) { nav.mini = null }
+                    .background(Color.Black.copy(alpha = .5f), CircleShape), Alignment.Center) {
+                    Icon(Icons.close, 20.dp, Color.White)
+                }
+            }
             if (!small && controls && error == null) {
                 Box(Modifier.fillMaxSize().background(Color(0x66000000)))
                 Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(40.dp).pressable(20.dp) { back() }, Alignment.Center) { Icon(PlayerIcons.back, 22.dp, Color.White) }
@@ -327,6 +349,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
             } }
             else items(next, key = { it.id }) { r -> NextRow(r) { nav.pop(); nav.push(Screen.YouTubeWatch(r)) } }
         }
+    }
     }
 }
 

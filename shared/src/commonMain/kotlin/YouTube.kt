@@ -205,8 +205,8 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
         fun walk(x: JsonElement) {
             when (x) {
                 is JsonObject -> {
-                    x.o("channelRenderer")?.let { c ->
-                        val id = c.s("channelId")?.takeIf { it.validChannelId() } ?: return
+                    (x.o("channelRenderer") ?: x.o("gridChannelRenderer"))?.let { c ->
+                        val id = (c.s("channelId") ?: uploaderId(c.o("navigationEndpoint")))?.takeIf { it.validChannelId() } ?: return
                         val avatar = biggest(c.o("thumbnail"))?.let { if (it.startsWith("//")) "https:$it" else it }
                         channels += YouTubeCreator(id, c.o("title").text() ?: return, avatar, c.o("subscriberCountText").text())
                         return
@@ -241,9 +241,9 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
                         val rows = ((meta.o("metadata").o("contentMetadataViewModel")?.get("metadataRows")) as? JsonArray).orEmpty().map { row ->
                             ((row as? JsonObject)?.get("metadataParts") as? JsonArray).orEmpty().mapNotNull { it.o("text").s("content") }
                         }
-                        if (l.s("contentType") == "LOCKUP_CONTENT_TYPE_CHANNEL" && id.validChannelId()) {
+                        if (id.validChannelId() && l.s("contentType") in listOf(null, "LOCKUP_CONTENT_TYPE_CHANNEL")) {
                             val images = l.o("contentImage").o("avatarViewModel").o("image")?.get("sources") as? JsonArray
-                            channels += YouTubeCreator(id, title, images?.lastOrNull().s("url"), rows.firstOrNull()?.firstOrNull())
+                            channels += YouTubeCreator(id, title, images?.lastOrNull().s("url")?.let { if (it.startsWith("//")) "https:$it" else it }, rows.firstOrNull()?.firstOrNull())
                             return
                         }
                         if (l.s("contentType") != "LOCKUP_CONTENT_TYPE_VIDEO") return
@@ -280,7 +280,7 @@ class YouTubeVideos(private val platform: Platform, private val auth: suspend ()
         }
         walk(root)
         val gone = ((root.o("responseContext").o("mainAppWebResponseContext"))?.get("loggedOut") as? JsonPrimitive)?.booleanOrNull
-        println("CineXDR-YT $endpoint: ${out.size} videos, loggedOut=$gone")
+        println("CineXDR-YT $endpoint: ${out.size} videos, ${channels.size} channels, loggedOut=$gone")
         return YouTubeFound(out.distinctBy { it.id }, shorts.distinctBy { it.id }, next, endpoint, gone, channels.distinctBy { it.id })
     }
 }
@@ -345,7 +345,7 @@ fun YouTubeScreen(nav: Nav) {
                 !personal -> null
                 f.loggedOut == true -> tr("YouTube didn't accept your Google sign-in, so this isn't your own feed. Sign out and sign in again.")
                 asked == "@subs" && f.videos.isEmpty() && f.shorts.isEmpty() ->
-                    if (yt.lastError != null) tr("Couldn't load subscriptions. Pull down to retry.") else tr("No subscription videos found. Open a video and tap Subscribe beside the channel.")
+                    if (yt.lastError != null) tr("Couldn't load subscriptions. Pull down to retry.") else tr("No recent subscription videos found.")
                 f.videos.isEmpty() && asked != "@subs" -> tr("Your feed couldn't be read ({1}): popular videos instead.", yt.lastError ?: tr("empty"))
                 else -> null
             }
@@ -378,7 +378,7 @@ fun YouTubeScreen(nav: Nav) {
     // Preload just the most visible video's URLs after scrolling settles, never its media bytes.
     if (store.prefs.early) LaunchedEffect(grid, asked, again, google.sessionRevision, store.saved.profile) {
         snapshotFlow {
-            if (searching || refreshing || grid.isScrollInProgress || nav.stack.isNotEmpty()) null
+            if (searching || refreshing || grid.isScrollInProgress || nav.stack.isNotEmpty() || nav.mini != null) null
             else {
                 val layout = grid.layoutInfo
                 val item = layout.visibleItemsInfo.filter { (it.key as? String)?.startsWith("video:") == true }
@@ -388,8 +388,8 @@ fun YouTubeScreen(nav: Nav) {
             }
         }.collectLatest { id ->
             if (id == null) return@collectLatest
-            kotlinx.coroutines.delay(450)
-            if (!store.platform.mobileData && videos?.any { it.id == id && !it.live } == true) {
+            kotlinx.coroutines.delay(if (store.platform.mobileData) 650L else 300L)
+            if (videos?.any { it.id == id && !it.live } == true) {
                 google.warmVideo(id, idle = true)
             }
         }
@@ -490,6 +490,9 @@ fun YouTubeScreen(nav: Nav) {
                 }
             }
             val list = videos
+            if (asked == "@subs" && mine) item(key = "subscriptions", span = { GridItemSpan(maxLineSpan) }) {
+                SubscriptionChannels(nav, again, google.sessionRevision, videos.orEmpty() + shorts)
+            }
             for (creator in creators) item(key = "creator:${creator.id}", span = { GridItemSpan(maxLineSpan) }) {
                 CreatorRow(creator) { nav.push(Screen.ChannelOf(creator)) }
             }
