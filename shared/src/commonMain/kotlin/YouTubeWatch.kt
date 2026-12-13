@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
@@ -31,7 +32,7 @@ class YouTubeAbout(val related: List<YouTubeVideo>, val avatar: String?, val sub
 
 /**
  * A YouTube video as YouTube's own app shows it: playing in a picture at the top, its name, channel and words under it and
- * what to watch next below. Full screen is a button away (the app's whole player, every choice in it), and back comes here.
+ * what to watch next below. On Android the same video surface expands to fullscreen.
  */
 @Composable
 fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
@@ -159,18 +160,37 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
         val lower = lowerYouTubeQuality(list.links, at) ?: return@LaunchedEffect
         open(list, lower, youtubeResumeAt(player.showing, player.liveMs, resumeAt))
     }
+    val inlineFull = store.platform.androidHost && !store.platform.isTv
+    var expanded by remember(s) { mutableStateOf(false) }
     val mini = nav.mini === s && !store.platform.floating
     val small = mini || store.platform.floating
+    val fullscreen = expanded && !small
+    if (fullscreen) {
+        DisposableEffect(Unit) {
+            store.platform.fullScreen(true)
+            onDispose {
+                store.platform.turn(null)
+                store.platform.fullScreen(false)
+            }
+        }
+        LaunchedEffect(player.shape, store.prefs.turn) {
+            store.platform.turn(if (store.prefs.turn) player.shape ?: Way.Wide else null)
+        }
+    }
     val canMinimize = canPipOnBack(store.platform.androidHost && !store.platform.isTv, small, player.ended,
         error != null || nav.sheet != null || nav.stack.lastOrNull() !== s)
     fun back() {
-        if (canMinimize) {
+        if (fullscreen) {
+            expanded = false
+            controls = true
+            touched++
+        } else if (canMinimize) {
             controls = false
             nav.minimizeWatch()
             println("CineXDR-YT in-app mini player")
         } else nav.pop()
     }
-    store.platform.BackHandler(canMinimize) { back() }
+    store.platform.BackHandler(canMinimize || (fullscreen && nav.sheet == null)) { back() }
     if (store.platform.androidHost && store.platform.canFloat) {
         DisposableEffect(player, player.going, player.ratio, player.showing, store.prefs.floatAway, error) {
             store.platform.floats(Floats(store.prefs.floatAway && player.going && player.showing && error == null,
@@ -188,10 +208,16 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
         player.release()
     } }
 
-    fun full() {
+    fun advancedPlayer() {
         if (player.durationMs > 0) store.watched(t, episode, player.positionMs, player.durationMs)
         player.pause()
         nav.push(playYouTube(store, v))
+    }
+    fun full() {
+        if (!inlineFull) return advancedPlayer()
+        expanded = !expanded
+        controls = true
+        touched++
     }
     val ownerName = about?.ownerName ?: v.channel
     val channel = about?.channel ?: v.channelId?.let { YouTubeChannel(it, null, null) }
@@ -257,7 +283,8 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
                 val speeds = listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f)
                 nav.sheet = Sheet(tr("Speed"), null, speeds.map { sp -> "${sp}x" to { player.changeSpeed(sp) } }, speeds.indexOf(player.speed))
             },
-            tr("Full screen") to { full() },
+            tr(if (fullscreen) "Exit full screen" else "Full screen") to { full() },
+            if (inlineFull) tr("Advanced player") to { advancedPlayer() } else null,
         ))
     }
 
@@ -269,7 +296,23 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
         .aspectRatio(16f / 9f).clip(RoundedCornerShape(13.dp)) else Modifier.fillMaxSize()
     Column(frame.ground().pointerInput(Unit) { detectTapGestures { } }) {
         // The picture: the video, and its buttons over it while they show.
-        Box((if (small) Modifier.fillMaxSize().background(Color.Black) else Modifier.padding(top = maxOf(bar, 30.dp) + 6.dp).fillMaxWidth().background(Color.Black).then(if (wide) Modifier.heightIn(max = 520.dp) else Modifier).aspectRatio(16 / 9f))
+        Box((if (small || fullscreen) Modifier.fillMaxSize().background(Color.Black) else Modifier.padding(top = maxOf(bar, 30.dp) + 6.dp).fillMaxWidth().background(Color.Black).then(if (wide) Modifier.heightIn(max = 520.dp) else Modifier).aspectRatio(16 / 9f))
+            .pointerInput(mini, fullscreen, canMinimize, inlineFull) {
+                if (mini || !inlineFull) return@pointerInput
+                var distance = 0f
+                val threshold = 56.dp.toPx()
+                detectVerticalDragGestures(
+                    onDragStart = { distance = 0f },
+                    onDragCancel = { distance = 0f },
+                    onDragEnd = {
+                        when (watchSwipe(distance, threshold, fullscreen, canMinimize)) {
+                            WatchSwipe.ToggleFull -> full()
+                            WatchSwipe.Minimize -> back()
+                            WatchSwipe.None -> Unit
+                        }
+                    }
+                ) { change, dy -> change.consume(); distance += dy }
+            }
             .pointerInput(mini) { detectTapGestures(
                 onTap = { if (mini) nav.push(s) else controls = !controls; touched++ },
                 onDoubleTap = { o -> val back = o.x < size.width / 2; player.seekTo((player.positionMs + if (back) -10_000 else 10_000).coerceAtLeast(0)); controls = true; touched++ },
@@ -302,14 +345,14 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         WatchClock(player, Modifier.weight(1f))
-                        Box(Modifier.size(36.dp).pressable(18.dp) { full() }, Alignment.Center) { Icon(PlayerIcons.full, 22.dp, Color.White) }
+                        Box(Modifier.size(36.dp).pressable(18.dp) { full() }, Alignment.Center) { Icon(if (fullscreen) PlayerIcons.unfull else PlayerIcons.full, 22.dp, Color.White) }
                     }
                     SeekLine(player, onDrag = { dragging = it }) { touched++; player.seekExactly(it) }
                 }
             } else if (!small && player.durationMs > 0) SeekLine(player, Modifier.align(Alignment.BottomCenter), thin = true,
                 onDrag = { dragging = it }) { touched++; player.seekExactly(it) }
         }
-        if (!small) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+        if (!small && !fullscreen) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().pressable(0.dp) { more = !more }.padding(horizontal = 14.dp, vertical = 12.dp)) {
                     Txt(v.title, type.label.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold), maxLines = if (more) 6 else 2)

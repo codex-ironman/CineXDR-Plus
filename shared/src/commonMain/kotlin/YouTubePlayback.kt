@@ -19,3 +19,12 @@ internal fun canPipOnBack(supported: Boolean, floating: Boolean, ended: Boolean,
 // A replacement stream may fail before rendering anything and report zero.
 internal fun youtubeResumeAt(showing: Boolean, position: Long, requested: Long): Long =
     (if (showing) position else requested).coerceAtLeast(0L)
+
+internal enum class WatchSwipe { None, ToggleFull, Minimize }
+
+internal fun watchSwipe(distance: Float, threshold: Float, fullscreen: Boolean, canMinimize: Boolean) = when {
+    distance <= -threshold && !fullscreen -> WatchSwipe.ToggleFull
+    distance >= threshold && fullscreen -> WatchSwipe.ToggleFull
+    distance >= threshold && canMinimize -> WatchSwipe.Minimize
+    else -> WatchSwipe.None
+}

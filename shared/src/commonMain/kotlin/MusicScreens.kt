@@ -863,6 +863,11 @@ private fun NowFull(s: Song, modifier: Modifier, nav: Nav?, show: (NowPart) -> U
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .35f), .22f to Color.Transparent, .55f to Color.Transparent, 1f to colour)))
             }
         }
+        // Keep the artwork edge to edge while softening detail behind the status icons.
+        val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        if (status > 0.dp) Box(Modifier.fillMaxWidth().height(status + 58.dp).background(
+            Brush.verticalGradient(0f to Color.Black.copy(alpha = .48f),
+                .36f to Color.Black.copy(alpha = .34f), 1f to Color.Transparent)))
         Column(Modifier.fillMaxSize().clearOfTop().navigationBarsPadding().padding(horizontal = 24.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 Tap(Icons.down, size = 26.dp) { p.open = false }

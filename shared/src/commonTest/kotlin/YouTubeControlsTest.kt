@@ -23,6 +23,15 @@ class YouTubeControlsTest {
         assertEquals(0L, seekTarget(10f, 100, -1))
     }
 
+    @Test fun verticalSwipes() {
+        assertEquals(WatchSwipe.ToggleFull, watchSwipe(-70f, 56f, false, true))
+        assertEquals(WatchSwipe.ToggleFull, watchSwipe(60f, 56f, true, true))
+        assertEquals(WatchSwipe.Minimize, watchSwipe(60f, 56f, false, true))
+        assertEquals(WatchSwipe.None, watchSwipe(35f, 56f, false, true))
+        assertEquals(WatchSwipe.None, watchSwipe(60f, 56f, false, false))
+        assertEquals(WatchSwipe.None, watchSwipe(-80f, 56f, true, true))
+    }
+
     @Test fun pipWithoutFirstFrame() {
         assertEquals(1461366L, youtubeResumeAt(false, 0L, 1461366L))
         assertEquals(23000L, youtubeResumeAt(true, 23000L, 1461366L))

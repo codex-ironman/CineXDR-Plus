@@ -398,19 +398,20 @@ fun App(store: Store) {
             } }
             // A newer CineXDR+: offered once, a while after it opens.
             LaunchedEffect(store.entered) { if (store.entered) store.selfUpdate.quietly { r -> nav.sheet = updateSheet(store, r) } }
+            val top = nav.stack.lastOrNull()
+            val video = top is Screen.Play || top is Screen.YouTubeWatch
             // An extension's word about support, as it draws it: not over a video, nor over a question.
-            val quiet = store.entered && !store.card && store.platform.own?.shown == null && nav.stack.lastOrNull() !is Screen.Play && nav.sheet == null && nav.party == null && nav.link == null && nav.tip == null && !nav.developer
+            val quiet = store.entered && !store.card && store.platform.own?.shown == null && !video && nav.sheet == null && nav.party == null && nav.link == null && nav.tip == null && !nav.developer
             val due = if (quiet) store.noteDue else null
             LaunchedEffect(due) { if (due != null) { delay(1200); store.showNote(due) } }
             store.platform.own?.let { own -> Slides(own.shown) { sh, slide -> OwnScreen(own, sh, slide) } }
             // A site's check that wants a person, drawn here.
             store.platform.inside?.let { InsidePanel(it) }
             // CS Asian's card waits while a video plays: it shows when the player is left.
-            if (store.card && nav.stack.lastOrNull() !is Screen.Play) SupportCard { store.card = false; nav.closedSheet++ }
+            if (store.card && !video) SupportCard { store.card = false; nav.closedSheet++ }
             // Music: the small player while it plays, over every page but a video or a reader; paused, on Music's own pages
             // only, so it doesn't lie over the rest; Now Playing over all.
-            val top = nav.stack.lastOrNull()
-            val quietPage = top is Screen.Play || top is Screen.Read || top is Screen.Novel || top is Screen.PickSource || top is Screen.Profiles || top is Screen.EditProfile
+            val quietPage = video || top is Screen.Read || top is Screen.Novel || top is Screen.PickSource || top is Screen.Profiles || top is Screen.EditProfile
             val musicPage = top == null && (nav.tab == Tab.Music || nav.tab == Tab.Home && store.prefs.mediaNow == Media.Music) || top is Screen.MusicOf || top is Screen.OwnMusic
             if (store.entered && store.music.player.now != null && !quietPage && !store.music.player.open && (store.music.player.playing || musicPage)) {
                 val tabs = top == null
@@ -418,9 +419,8 @@ fun App(store: Store) {
                 MiniPlayer(Modifier.align(Alignment.BottomCenter).then(if (tabs && !wide) Modifier.navigationBarsPadding().padding(bottom = 62.dp) else Modifier.navigationBarsPadding().padding(bottom = 12.dp))
                     .padding(start = if (wideTabs) 88.dp else 10.dp, end = 10.dp))
             }
-            if (store.entered && store.music.player.open && top !is Screen.Play) NowPlayingScreen()
+            if (store.entered && store.music.player.open && !video) NowPlayingScreen()
             // A film or episode starting pauses the music, until it is played again; a manga or a novel being read doesn't.
-            val video = top is Screen.Play
             LaunchedEffect(video) { if (video && store.music.player.playing) { store.music.player.pause(); store.music.player.open = false } }
             LiftLayer(nav.lifter, nav)
             Slides(nav.saveTo) { t, slide -> key(t) { SaveToPanel(t, nav, slide) } }
@@ -456,7 +456,7 @@ fun App(store: Store) {
             Slides(nav.sheet) { s, slide -> key(s) { SheetPanel(s, nav, slide) } }
             nav.tip?.let { (name, url) -> LinkPanel(name, url, { store.platform.openPage(url) }) { nav.tip = null; nav.closedSheet++ } }
             nav.link?.let { (name, url) -> LinkPanel(name, url) { nav.link = null; nav.closedSheet++ } }
-            if (nav.stack.lastOrNull() !is Screen.Play) Elsewhere(store, nav, Modifier.align(Alignment.BottomCenter))
+            if (!video) Elsewhere(store, nav, Modifier.align(Alignment.BottomCenter))
             Notice(store, Modifier.align(Alignment.BottomCenter))
             if (store.party.active) PartyToasts()
             }

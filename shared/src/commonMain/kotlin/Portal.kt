@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
@@ -29,10 +31,32 @@ class Portal(private val store: Store) {
     /** Who is signed in, and until when (milliseconds; 0 for no end). */
     var user by mutableStateOf(""); private set
     var expires by mutableStateOf(0L); private set
-    /** Discover is behind this password (set in the portal); empty for no lock. Opened once per run of the app. */
+    /** Discover is behind this password (set in the portal); empty for no lock. Shared with the Stremio add-on settings. */
     var discoverPassword by mutableStateOf("Harshit300"); private set
-    var discoverOpen by mutableStateOf(false)
-    fun openDiscover(typed: String): Boolean = (discoverPassword.isEmpty() || typed == discoverPassword).also { if (it) discoverOpen = true }
+    private val grantWrites = Mutex()
+    private var session by mutableStateOf("")
+    private var grants by mutableStateOf(emptySet<String>())
+    private fun currentGrant() = discoverGrant(session, user, store.saved.profile, discoverPassword)
+    val discoverOpen by derivedStateOf { state == State.In && session.isNotEmpty() && currentGrant() in grants }
+
+    fun openDiscover(typed: String): Boolean {
+        if (state != State.In || session.isEmpty() || (discoverPassword.isNotEmpty() && typed != discoverPassword)) return false
+        grants = grants + currentGrant()
+        store.scope.launch { saveGrants() }
+        return true
+    }
+
+    private suspend fun saveGrants() = grantWrites.withLock {
+        try {
+            platform.keepSecret("portal-discover", grants.takeIf { it.isNotEmpty() }?.joinToString("\n"))
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { store.notice = tr("Couldn't save access on this device") }
+    }
+
+    private suspend fun clearGrants() {
+        grants = emptySet()
+        saveGrants()
+    }
 
     private val platform get() = store.platform
     private val lax = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -54,7 +78,10 @@ class Portal(private val store: Store) {
         kept = platform.read("portal.json")?.let { runCatching { lax.decodeFromString(Kept.serializer(), it) }.getOrNull() } ?: Kept()
         discoverPassword = kept.discover
         while (!store.ready) delay(50)
-        if (platform.secret("portal-token").isNullOrEmpty()) { state = State.Out; return@launch }
+        val token = platform.secret("portal-token")
+        if (token.isNullOrEmpty()) { state = State.Out; return@launch }
+        session = sha256(token)
+        grants = platform.secret("portal-discover").orEmpty().lineSequence().filter { it.length == 64 }.toSet()
         // Signed in before: the app opens at once, and the account is checked behind it.
         if (kept.user.isNotEmpty()) { user = kept.user; expires = kept.expires; state = State.In }
         check(first = true)
@@ -72,6 +99,8 @@ class Portal(private val store: Store) {
             val o = runCatching { lax.parseToJsonElement(a.text).jsonObject }.getOrNull()
             val token = o?.get("token")?.jsonPrimitive?.contentOrNull
             if (!a.ok || token == null) { message = o?.get("error")?.jsonPrimitive?.contentOrNull ?: tr("Couldn't sign in ({1})", a.code); return@launch }
+            clearGrants()
+            session = sha256(token)
             platform.keepSecret("portal-token", token)
             o["config"]?.jsonObject?.let { apply(it) }
             state = State.In
@@ -80,7 +109,9 @@ class Portal(private val store: Store) {
     }
 
     fun logout(why: String? = null) = store.scope.launch {
+        session = ""
         platform.keepSecret("portal-token", null)
+        clearGrants()
         message = why; state = State.Out
     }
 
@@ -106,11 +137,14 @@ class Portal(private val store: Store) {
 
     /** Puts here what the portal names, and takes away what it no longer does. */
     private suspend fun apply(o: JsonObject) {
+        val oldUser = user
+        val oldPassword = discoverPassword
         val u = o["user"] as? JsonObject
         user = u?.str("id") ?: kept.user; expires = (u?.get("expires") as? JsonPrimitive)?.longOrNull ?: 0L
         val settings = o["settings"] as? JsonObject ?: JsonObject(emptyMap())
         val locked = (settings["locked"] as? JsonPrimitive)?.booleanOrNull ?: true
         (settings["discoverPassword"] as? JsonPrimitive)?.contentOrNull?.let { discoverPassword = it.trim() }
+        if (oldUser != user || oldPassword != discoverPassword) clearGrants()
         val repos = (o["repos"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         val addons = (o["addons"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         val repoMap = kept.repos.toMutableMap(); val addonMap = kept.addons.toMutableMap()
