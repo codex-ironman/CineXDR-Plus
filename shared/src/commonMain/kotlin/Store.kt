@@ -1010,7 +1010,7 @@ class Store(val platform: Platform, val scope: CoroutineScope) {
                     if (hit == null) null else {
                         val o = details(hit)
                         val data = if (film) o.movieData ?: o.episodes.singleOrNull()?.data else sameEpisode(e, o.episodes)?.data
-                        if (data == null) null else find(hit, data).let { x -> x.copy(links = x.links.map { l -> if (l.name.contains(s.name, true)) l else l.copy(name = s.name + "  " + l.name) }) }
+                        if (data == null) null else find(hit, data).let { x -> x.copy(links = x.links.map { l -> (if (l.name.contains(s.name, true)) l else l.copy(name = s.name + "  " + l.name)).copy(from = s.name) }) }
                     }
                 }
             } catch (x: TimeoutCancellationException) { null } catch (x: CancellationException) { throw x } catch (x: Throwable) { used(s.id, x); null } finally { room.release() }

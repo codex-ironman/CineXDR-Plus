@@ -405,7 +405,7 @@ fun DetailsScreen(screen: Screen.DetailsOf, nav: Nav) {
             if (e == null) nav.push(Screen.Play(t.copy(url = start.url), listOf(Episode(t.name, null, null, data, null, null, null)), 0, progress?.positionMs ?: 0, d.background, chosen = chosen))
             else { playAt(e, chosen); screen.opened = null }
         }
-        if (choose) chooseStream(store, nav, scope, t.copy(url = start.url), data, e ?: Episode(t.name, null, null, data, null, null, null), ::go) else go(null)
+        if (choose) chooseStream(store, nav, scope, t.copy(url = start.url), data, e ?: Episode(t.name, null, null, data, null, null, null), d, e == null, ::go) else go(null)
     }
     Box(Modifier.fillMaxSize().ambient(picture)) { if (wide) PageTrailer(t.copy(url = start.url), d, hero, list); Margins(200.dp, 110.dp) { LazyColumn(Modifier.fillMaxSize().scrollBar(list), list, contentPadding = PaddingValues(bottom = 60.dp)) {
         item(key = "head") {
@@ -919,7 +919,7 @@ fun Nav.openListed(store: Store, t: Title) {
  * Its streams, listed to pick one from before anything plays. They show as they are found (a source that looks in many
  * places takes up to a minute), and one may be picked meanwhile; closing the list stops the search.
  */
-private fun chooseStream(store: Store, nav: Nav, scope: kotlinx.coroutines.CoroutineScope, t: Title, data: String, episode: Episode, go: (Pair<Streams, Stream>) -> Unit) {
+private fun chooseStream(store: Store, nav: Nav, scope: kotlinx.coroutines.CoroutineScope, t: Title, data: String, episode: Episode, details: Details?, film: Boolean, go: (Pair<Streams, Stream>) -> Unit) {
     val rows = mutableStateListOf<Pair<String, () -> Unit>>()
     val found = ArrayList<Stream>(); val subtitles = ArrayList<Subtitle>()
     var more = false
@@ -934,8 +934,14 @@ private fun chooseStream(store: Store, nav: Nav, scope: kotlinx.coroutines.Corou
     val job = scope.launch {
         // Why there are none, where it is ours to say (only torrents, which this device can't play now; an add-on that refused).
         var why: String? = null
+        // A title from a Stremio catalog: the CloudStream plugins are asked beside its stream add-ons, each listed (by its
+        // own tab) as it answers, as the player asks them.
+        val plugins = if (store.prefs.elsewhere && store.source(t.source)?.addon != null) launch {
+            try { store.elsewhere(t, details, episode, film) { _, g -> g.subtitles.forEach { subtitles += it }; g.links.forEach(::add) } } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
+        } else null
         val got = try { store.linksAsFound(t, data) { l, s -> l?.let(::add); s?.let { subtitles += it } } } catch (e: CancellationException) { throw e } catch (e: Throwable) { why = (e as? EngineError)?.message; null }
         got?.let { g -> more = g.more; g.subtitles.forEach { subtitles += it }; g.links.forEach(::add) }
+        plugins?.join()
         asking.value = false
         if (found.isEmpty() && nav.sheet === sheet) { nav.sheet = null; nav.closedSheet++; store.notice = why ?: store.onlyTorrents(data) ?: tr("Could not find streams") }
         // Torrents it gave that can't play here: said last, so that they aren't thought missing.

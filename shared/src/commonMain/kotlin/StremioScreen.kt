@@ -79,7 +79,7 @@ fun StremioScreen(nav: Nav) {
             Box(Modifier.pressable(22.dp) { nav.push(Screen.StremioAddons) }.size(44.dp).background(Ink.raised, RoundedCornerShape(22.dp)), Alignment.Center) { Icon(Icons.settings, 19.dp) }
         }
         if (searching) Box(Modifier.fillMaxWidth().clearOfTop().padding(start = edge, end = edge, top = 66.dp)) {
-            Field(query, tr("Search the add-ons"), Modifier.fillMaxWidth(), ImeAction.Search) { search() }
+            Field(query, tr("Search movies & series"), Modifier.fillMaxWidth(), ImeAction.Search) { search() }
         }
     }
 }
