@@ -5,7 +5,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,14 +26,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,25 +80,14 @@ private fun hsv(h: Float, s: Float, v: Float): Color {
     return Color(r + m, g + m, b + m)
 }
 
-/** Two vivid colours of a cover: its strongest hue, and one that stands apart from it (else its opposite); null for a grey one. */
-internal fun holoColours(b: ImageBitmap): Pair<Color, Color>? {
-    val px = IntArray(b.width * b.height); b.readPixels(px)
-    val buckets = FloatArray(12)
-    for (p in px) {
-        val r = (p shr 16 and 255) / 255f; val g = (p shr 8 and 255) / 255f; val bl = (p and 255) / 255f
-        val max = maxOf(r, g, bl); val min = minOf(r, g, bl); val d = max - min
-        val s = if (max == 0f) 0f else d / max
-        if (s < 0.25f || max < 0.25f) continue
-        val h = when (max) { r -> ((g - bl) / d).mod(6f); g -> (bl - r) / d + 2; else -> (r - g) / d + 4 } * 60
-        buckets[(h / 30f).toInt().coerceIn(0, 11)] += s * max
-    }
-    val first = buckets.indices.maxByOrNull { buckets[it] } ?: return null
-    val scale = px.size / 1024f
-    if (buckets[first] < 4f * scale) return null
-    val second = buckets.indices.filter { kotlin.math.abs(((it - first + 18) % 12) - 6) <= 3 }
-        .maxByOrNull { buckets[it] }?.takeIf { buckets[it] > 2f * scale } ?: ((first + 6) % 12)
-    fun vivid(k: Int) = hsv(k * 30f + 15f, 0.75f, 1f)
-    return vivid(first) to vivid(second)
+/** The hologram's two colours from the theme's colour: that colour, and its neighbour on the colour wheel (or a cool grey for black-and-white). */
+fun holoPair(accent: Color): Pair<Color, Color> {
+    val r = accent.red; val g = accent.green; val bl = accent.blue
+    val max = maxOf(r, g, bl); val min = minOf(r, g, bl); val d = max - min
+    val sat = if (max == 0f) 0f else d / max
+    if (sat < 0.15f) return accent to Color(0xFF9FB4D8)
+    val h = when (max) { r -> ((g - bl) / d).mod(6f); g -> (bl - r) / d + 2; else -> (r - g) / d + 4 } * 60
+    return hsv(h, maxOf(sat, 0.6f), 1f) to hsv((h + 48f) % 360f, maxOf(sat, 0.6f), 1f)
 }
 
 /** The spectrum smoothed, and a short history of it, once a frame. */
@@ -169,7 +155,7 @@ private class HoloState {
  * next style.
  */
 @Composable
-fun HologramStage(style: HoloStyle, playing: Boolean, title: String, art: String?, onNext: () -> Unit, modifier: Modifier = Modifier) {
+fun HologramStage(style: HoloStyle, playing: Boolean, title: String, art: String?, accent: Color, modifier: Modifier = Modifier) {
     val type = LocalType.current
     val state = remember { HoloState() }
     val stars = remember { Stardust() }
@@ -186,20 +172,13 @@ fun HologramStage(style: HoloStyle, playing: Boolean, title: String, art: String
             }
         }
     }
-    val context = coil3.compose.LocalPlatformContext.current
-    LaunchedEffect(art) {
-        val pair = art?.let { a ->
-            runCatching {
-                val image = (coil3.SingletonImageLoader.get(context).execute(coil3.request.ImageRequest.Builder(context).data(a).size(32, 32).software().memoryCacheKey("holo:$a").build()) as? coil3.request.SuccessResult)?.image
-                image?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { holoColours(it.asSoftwareBitmap()) } }
-            }.getOrNull()
-        }
-        targetA = pair?.first ?: DefaultCyan
-        targetB = pair?.second ?: DefaultPink
-    }
+    // Its colours are the theme's (Settings, Appearance, Colour), gliding over when it changes.
+    LaunchedEffect(accent) { holoPair(accent).let { targetA = it.first; targetB = it.second; if (HoloCyan == DefaultCyan) { HoloCyan = it.first; HoloPink = it.second } } }
     var labelVisible by remember { mutableStateOf(false) }
-    LaunchedEffect(style) { labelVisible = true; delay(1400); labelVisible = false }
-    BoxWithConstraints(modifier.pointerInput(Unit) { detectTapGestures { onNext() } }, contentAlignment = Alignment.Center) {
+    var shownStyle by remember { mutableStateOf<HoloStyle?>(null) }
+    // Its name is shown a moment when it changes, not each time the page opens.
+    LaunchedEffect(style) { if (shownStyle != null && shownStyle != style) { labelVisible = true; delay(1400); labelVisible = false }; shownStyle = style }
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val side = min(maxWidth.value, maxHeight.value).dp
         // The cover: a disc that beats in the middle, or a faint plate behind the rest.
         Box(
@@ -229,7 +208,7 @@ fun HologramStage(style: HoloStyle, playing: Boolean, title: String, art: String
         }
         AnimatedVisibility(labelVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)) {
             Txt(
-                tr("HOLOGRAM · {1}  ·  tap to change", style.label.uppercase()),
+                tr("HOLOGRAM · {1}", style.label.uppercase()),
                 type.small.copy(color = HoloCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp),
                 Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 5.dp),
             )

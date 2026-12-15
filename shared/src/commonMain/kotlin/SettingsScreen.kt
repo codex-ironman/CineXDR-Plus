@@ -350,6 +350,11 @@ fun SettingPage(page: Part, nav: Nav) {
                     heading(tr("Colours"))
                     choice(tr("Theme"), Room.entries, p.room, { it.label }, Modifier.focusRequester(first)) { x -> store.setPrefs { it.copy(room = x, accent = if (x == Room.Pink && it.accent == Accent.Lime) Accent.Pink else it.accent) } }
                     choice(tr("Colour"), Accent.entries, p.accent, { it.label }) { x -> store.setPrefs { it.copy(accent = x) } }
+                    // Now Playing's look: the cover edge to edge, or a hologram (in the theme's colours) around it, moving with the music.
+                    choice(tr("Music player"), listOf<HoloStyle?>(null) + HoloStyle.entries, if (p.hologram) HoloStyle.of(p.hologramStyle) else null,
+                        { it?.let { h -> tr("Hologram: {1}", h.label) } ?: tr("Cover, edge to edge") }, about = tr("Its colours are the theme's")) { x ->
+                        store.setPrefs { if (x == null) it.copy(hologram = false) else it.copy(hologram = true, hologramStyle = x.key) }
+                    }
                     heading(tr("Language"))
                     choice(tr("Language"), listOf(null) + appLanguages.keys, p.language, key = "language", label = { c -> c?.let { appLanguages[it] } ?: tr("As this device") }) { x -> store.setPrefs { it.copy(language = x) } }
                     switch(tr("Categories in this language"), p.sayLabels, tr("The rows, categories and filters of sources. Off is as they write them")) { it.copy(sayLabels = !it.sayLabels) }
