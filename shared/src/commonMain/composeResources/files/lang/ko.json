@@ -173,6 +173,7 @@
 "Asking for its streams": "스트림 불러오는 중",
 "Asking for streams": "스트림 불러오는 중",
 "Asking it for its settings…": "설정을 불러오는 중…",
+"Asking your stream add-ons and CloudStream plugins": "스트림 애드온과 CloudStream 플러그인에 요청하는 중",
 "Asking {1}": "{1}에 요청하는 중",
 "Asking {1} for streams": "{1}에서 스트림 불러오는 중",
 "Asks Cinemeta, and IMDb for names not in English, where a source doesn't say which title it is": "소스에 작품 정보가 없으면 Cinemeta에서 찾고, 영어가 아닌 제목은 IMDb에서 찾아요",

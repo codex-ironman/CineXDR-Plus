@@ -173,6 +173,7 @@
 "Asking for its streams": "ストリームを読み込み中",
 "Asking for streams": "ストリームを読み込み中",
 "Asking it for its settings…": "設定を読み込み中…",
+"Asking your stream add-ons and CloudStream plugins": "ストリームアドオンと CloudStream プラグインに問い合わせ中",
 "Asking {1}": "{1} に問い合わせ中",
 "Asking {1} for streams": "{1}のストリームを読み込み中",
 "Asks Cinemeta, and IMDb for names not in English, where a source doesn't say which title it is": "ソースに作品情報がないとき、Cinemetaで検索します。英語以外の名前はIMDbで検索します",

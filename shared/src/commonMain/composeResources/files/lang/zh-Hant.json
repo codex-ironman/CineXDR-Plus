@@ -173,6 +173,7 @@
 "Asking for its streams": "正在取得串流",
 "Asking for streams": "正在取得串流",
 "Asking it for its settings…": "正在讀取它的設定…",
+"Asking your stream add-ons and CloudStream plugins": "正在詢問你的串流附加元件和 CloudStream 外掛",
 "Asking {1}": "正在詢問 {1}",
 "Asking {1} for streams": "正在向 {1} 取得串流",
 "Asks Cinemeta, and IMDb for names not in English, where a source doesn't say which title it is": "來源沒說明是哪部作品時，向 Cinemeta 查詢；非英文片名也會查詢 IMDb",

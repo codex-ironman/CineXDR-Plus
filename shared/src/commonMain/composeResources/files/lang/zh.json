@@ -173,6 +173,7 @@
 "Asking for its streams": "正在获取线路",
 "Asking for streams": "正在获取线路",
 "Asking it for its settings…": "正在读取它的设置…",
+"Asking your stream add-ons and CloudStream plugins": "正在询问你的流媒体插件和 CloudStream 插件",
 "Asking {1}": "正在询问 {1}",
 "Asking {1} for streams": "正在从 {1} 获取线路",
 "Asks Cinemeta, and IMDb for names not in English, where a source doesn't say which title it is": "来源未注明是哪部作品时，通过 Cinemeta 查询；非英文片名还会查询 IMDb",

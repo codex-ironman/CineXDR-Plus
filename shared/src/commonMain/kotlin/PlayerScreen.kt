@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -133,6 +134,8 @@ private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
     var looking by remember { mutableStateOf(false) }
     /** The other sources, still being asked while it plays: what each finds joins the end of the list as it answers. */
     var gathering by remember { mutableStateOf<Job?>(null) }
+    /** The episode whose CloudStream plugins were asked from the start, beside its Stremio stream add-ons: not asked again. */
+    var pluginsFirst by remember { mutableStateOf<String?>(null) }
     /** Which source each stream found that way came from, by its address: one that plays is noted ([Store.worked]). */
     val origin = remember { HashMap<String, String>() }
     /** Every stream so far failed, this way, while scrapers were still answering: theirs are waited for. */
@@ -228,7 +231,7 @@ private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
                 val had = streams ?: Streams(emptyList(), emptyList())
                 stage++
                 if (if (stage == 1) !had.more else !lookAround) continue
-                if (stage == 2) return gather(e)
+                if (stage == 2) return if (pluginsFirst == e.data) false else gather(e)
                 val got = try { store.others(s.title, e.data) } catch (x: CancellationException) { throw x } catch (_: Throwable) { Streams(emptyList(), emptyList()) }
                 if (s.episodes[s.index].data != e.data) return false
                 val known = had.links.map { it.url }.toSet()
@@ -271,7 +274,7 @@ private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
     LaunchedEffect(episode.data, refresh) {
         gathering?.cancel(); origin.clear(); judged.clear()
         lastFailed = false
-        error = null; streams = null; stage = 0; waitingLate = null; pick = 0; tried.clear(); spare = null; moved = 0; player.pause(); skipped = null; noNext = false
+        error = null; streams = null; stage = 0; waitingLate = null; pick = 0; tried.clear(); spare = null; moved = 0; player.pause(); skipped = null; noNext = false; pluginsFirst = null
         try {
             // Picked before it opened: what was listed then, and that one first.
             val given = s.chosen?.takeIf { episode.data == s.opening && refresh == 0 }
@@ -300,15 +303,28 @@ private fun PlayerScreenOwn(s: Screen.Play, nav: Nav) {
                 return@LaunchedEffect
             }
             fromLast = false
-            val got = given?.first ?: if (s.title.source == YOUTUBE && skipRejectedClient) {
+            // A title from a Stremio catalog (Xperience, Cinemeta…) has its streams from the stream add-ons, and the CloudStream
+            // plugins are asked beside them from the start, not only once the add-ons' have failed. Theirs join the list as they come.
+            val plugins = if (given == null && lookAround && store.source(s.title.source)?.addon != null) { pluginsFirst = episode.data; async { gather(episode) } } else null
+            val fetched = given?.first ?: if (s.title.source == YOUTUBE && skipRejectedClient) {
                 skipRejectedClient = false
                 youTubeStreams(store.platform, store.trailers, episode.data, prefs.youtubeLimit(store.platform.mobileData).coerceIn(360, 1080),
                     { store.music.sources.youtube.cookieNow() })
             } else store.streams(s.title, episode.data)
-            if (given == null && got.links.isNotEmpty()) store.used(s.title.source, null)
-            val list = rank(kept(got.links, asked, prefs.hide), most).let { l -> if (given == null) l else listOf(given.second) + l.filter { it.url != given.second.url } }
+            if (given == null && fetched.links.isNotEmpty()) store.used(s.title.source, null)
+            val ownList = rank(kept(fetched.links, asked, prefs.hide), most).let { l -> if (given == null) l else listOf(given.second) + l.filter { it.url != given.second.url } }
                 .let { l -> if (s.title.source == YOUTUBE && given == null) youTubeOrder(l, prefs.youtubeLimit(store.platform.mobileData)) else l }
-            if (list.isEmpty()) { streams = got; if (lookElsewhere()) streams?.let { start(it, Attempt(0, prefs.software), if (episode.data == s.opening) s.startMs else 0) } else error = store.onlyTorrents(episode.data) ?: tr("No streams found, here or in your other sources.") }
+            // What the plugins found meanwhile, after the add-ons' own.
+            val meanwhile = streams
+            val list = ownList + meanwhile?.links.orEmpty().filter { x -> ownList.none { it.url == x.url } }
+            val got = if (meanwhile == null) fetched else fetched.copy(subtitles = (fetched.subtitles + meanwhile.subtitles).distinctBy { it.url })
+            if (list.isEmpty() && plugins != null) {
+                streams = got
+                // The add-ons had none: the plugins' first, as it comes; then the add-ons' scrapers, if there are any.
+                val heard = run { looking = true; try { plugins.await() } finally { looking = false } }
+                if (heard || lookElsewhere()) streams?.let { start(it, Attempt(0, prefs.software), if (episode.data == s.opening) s.startMs else 0) } else error = store.onlyTorrents(episode.data) ?: tr("No streams found, here or in your other sources.")
+            }
+            else if (list.isEmpty()) { streams = got; if (lookElsewhere()) streams?.let { start(it, Attempt(0, prefs.software), if (episode.data == s.opening) s.startMs else 0) } else error = store.onlyTorrents(episode.data) ?: tr("No streams found, here or in your other sources.") }
             else {
                 // Where its own server says it was left, in another of its apps, unless it was watched here.
                 val at = if (refresh > 0) lastAt else if (episode.data == s.opening && s.startMs > 0) s.startMs else if (got.resumeMs > 0 && store.progress(s.title)?.data != episode.data) got.resumeMs else if (episode.data == s.opening) s.startMs else 0
@@ -948,6 +964,7 @@ private fun Opening(s: Screen.Play, e: Episode, streams: Streams?, reach: Mutabl
                     away -> tr("Playing in another app")
                     store.torrents.doing != null -> store.torrents.doing!!
                     looking -> store.asking ?: store.lateAsking ?: tr("Its own didn't play. Looking in other sources")
+                    streams == null && store.source(s.title.source)?.addon != null -> tr("Asking your stream add-ons and CloudStream plugins")
                     streams == null -> store.asking ?: tr("Asking {1} for streams", source)
                     attempt.software -> tr("Switching to software decoding")
                     tried.isNotEmpty() -> tr("That one didn't play. Trying the next")
