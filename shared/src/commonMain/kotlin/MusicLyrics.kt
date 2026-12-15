@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
@@ -35,6 +37,17 @@ fun parseLyrics(text: String): Lyrics? {
     return if (timed.isNotEmpty()) Lyrics(timed.sortedBy { it.first }.map { it.first to it.second }) else if (plain.isNotEmpty()) Lyrics(plain.map { null to it }) else null
 }
 
+/** A song's bare name, as lyrics sites know it: without "(From \"Film\")", "- From Film", "(Official Video)", "[Lyrics]", "(feat. Someone)". */
+fun lyricsTitle(t: String): String {
+    var n = t
+    n = n.replace(Regex("""\s*[(\[]\s*(from|feat\.?|ft\.?|featuring|official|lyric|lyrics|audio|video|full song|remaster)[^)\]]*[)\]]""", RegexOption.IGNORE_CASE), "")
+    n = n.replace(Regex("""\s+[-–|]\s+(from|feat\.?|ft\.?|official|lyric|lyrics).*$""", RegexOption.IGNORE_CASE), "")
+    return n.trim().ifEmpty { t }
+}
+
+/** The first of several artists ("A, B & C" → "A"). */
+fun lyricsArtist(a: String): String = a.split(Regex("""\s*(,|&|\bx\b|\bfeat\.?|\bft\.?|\band\b)\s*""", RegexOption.IGNORE_CASE)).firstOrNull { it.isNotBlank() }?.trim() ?: a
+
 /** Which line is sung at [ms]: the last begun; -1 before the first. */
 fun Lyrics.lineAt(ms: Long): Int = lines.indexOfLast { (at, _) -> at != null && at <= ms }
 
@@ -52,19 +65,31 @@ class MusicLyrics(private val platform: Platform, private val source: suspend (S
     suspend fun of(s: Song): Lyrics? = one.withLock {
         if (s.live) return null
         if (known.containsKey(s.key)) return known[s.key]
-        val got = runCatching { source(s.source)?.lyrics(s) }.getOrNull()?.let(::parseLyrics) ?: runCatching { lrclib(s) }.getOrNull()?.also { from[s.key] = "lrclib" }
+        val own = runCatching { source(s.source)?.lyrics(s) }.getOrNull()?.let(::parseLyrics)
+        // A source's words that aren't timed (YouTube Music's never are) can't follow the song: LRCLIB's timed ones first, where it has them.
+        val got = own?.takeIf { it.timed } ?: runCatching { lrclib(s) }.getOrNull()?.takeIf { it.timed || own == null }?.also { from[s.key] = "lrclib" } ?: own
         known[s.key] = got
         got
     }
 
     private suspend fun lrclib(s: Song): Lyrics? {
         val artist = s.artist ?: return null
+        val named = lrclibAs(s, s.title, artist, s.album)
+        if (named?.timed == true) return named
+        // As YouTube names them ("Aeroplane (From \"Scene\")", several artists): asked again by the bare name and the first artist.
+        val title = lyricsTitle(s.title); val first = lyricsArtist(artist)
+        if (title == s.title && first == artist) return named
+        val bare = lrclibAs(s, title, first, null)
+        return if (bare?.timed == true) bare else named ?: bare
+    }
+
+    private suspend fun lrclibAs(s: Song, title: String, artist: String, album: String?): Lyrics? {
         fun pick(o: JsonObject?) = o?.let { (it["syncedLyrics"] as? JsonPrimitive)?.contentOrNull ?: (it["plainLyrics"] as? JsonPrimitive)?.contentOrNull }?.let(::parseLyrics)
-        val q = "track_name=${encodePart(s.title)}&artist_name=${encodePart(artist)}" + (s.album?.let { "&album_name=${encodePart(it)}" } ?: "") + (if (s.ms > 0) "&duration=${s.ms / 1000}" else "")
+        val q = "track_name=${encodePart(title)}&artist_name=${encodePart(artist)}" + (album?.let { "&album_name=${encodePart(it)}" } ?: "") + (if (s.ms > 0) "&duration=${s.ms / 1000}" else "")
         val a = platform.send("https://lrclib.net/api/get?$q", agent, null, "GET")
         if (a.ok) pick(runCatching { Json.parseToJsonElement(a.text) as JsonObject }.getOrNull())?.let { return it }
         // Not found as it is named: a search by its name and artist, the timed ones first.
-        val b = platform.send("https://lrclib.net/api/search?track_name=${encodePart(s.title)}&artist_name=${encodePart(artist)}", agent, null, "GET")
+        val b = platform.send("https://lrclib.net/api/search?track_name=${encodePart(title)}&artist_name=${encodePart(artist)}", agent, null, "GET")
         if (!b.ok) return null
         val all = runCatching { Json.parseToJsonElement(b.text) as JsonArray }.getOrNull().orEmpty().mapNotNull { it as? JsonObject }
         val near = all.filter { o -> s.ms <= 0 || ((o["duration"] as? JsonPrimitive)?.doubleOrNull?.let { kotlin.math.abs(it * 1000 - s.ms) < 4000 } ?: false) }
@@ -124,8 +149,21 @@ fun LyricsView(s: Song) {
     val l = lyrics
     if (l == null) { Box(Modifier.fillMaxSize(), Alignment.Center) { if (!looked) Busy() else Txt(if (s.live) tr("A station has no words to show") else tr("No words for this song"), type.body) }; return }
     val now = if (l.timed) l.lineAt(p.positionMs + 300) else -1
+    // Untimed words still go along with the song, as far through them as it is through itself (no line lit).
+    val about = if (!l.timed && p.durationMs > 0) ((p.positionMs.toFloat() / p.durationMs) * l.lines.size).toInt().coerceIn(0, l.lines.size - 1) else -1
+    val follow = if (now >= 0) now else about
     val list = rememberLazyListState()
-    LaunchedEffect(now) { if (now >= 0) list.animateScrollToItem(now, -list.layoutInfo.viewportSize.height / 3) }
+    // Scrolled by hand, it stays there a few seconds before it follows the song again.
+    val dragged by list.interactionSource.collectIsDraggedAsState()
+    var touched by remember { mutableStateOf(false) }
+    LaunchedEffect(dragged) { if (dragged) touched = true else if (touched) { kotlinx.coroutines.delay(4000); touched = false } }
+    var placed by remember(s.key) { mutableStateOf(false) }
+    LaunchedEffect(follow, touched, dragged) {
+        if (follow < 0 || touched || dragged) return@LaunchedEffect
+        // Its height is known once it is laid out: the line sung a third of the way down.
+        val tall = androidx.compose.runtime.snapshotFlow { list.layoutInfo.viewportSize.height }.first { it > 0 }
+        if (!placed) { list.scrollToItem(follow, -tall / 3); placed = true } else list.animateScrollToItem(follow, -tall / 3)
+    }
     LazyColumn(Modifier.fillMaxSize().scrollBar(list), list, contentPadding = PaddingValues(vertical = 40.dp)) {
         itemsIndexed(l.lines) { i, (at, words) ->
             val lit = i == now; val past = l.timed && i < now

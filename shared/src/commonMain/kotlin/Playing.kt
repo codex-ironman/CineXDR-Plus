@@ -162,6 +162,8 @@ data class Prefs(
     val deviceNames: Map<String, String> = emptyMap(),
     /** Microsoft's online voices for reading aloud: off until the person turns them on, as what is read is sent there. */
     val onlineVoices: Boolean = false,
+    /** Music: Now Playing shows a hologram around the cover that moves with the music, and which of its styles ([HoloStyle]). */
+    val hologram: Boolean = true, val hologramStyle: String = "wave",
 ) {
     val boxSolid get() = if (box >= 0) box else if (ground) 70 else 0
     /** Subtitles as they first look. */

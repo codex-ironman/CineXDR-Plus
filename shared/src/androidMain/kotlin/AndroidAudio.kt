@@ -41,7 +41,14 @@ class AndroidAudio(private val context: Context) : AudioOut {
                 spec.httpRequestHeaders.keys.any { it.equals("User-Agent", true) }
             spec.withAdditionalHeaders(if (hasAgent) h else h + ("User-Agent" to "CineXDR/$APP_VERSION"))
         }
-        ExoPlayer.Builder(context).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(asked))
+        // The sound it decodes goes on, copied, to the hologram's spectrum (no microphone: it is the player's own).
+        val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(context) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink? =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(androidx.media3.exoplayer.audio.TeeAudioProcessor(SpectrumTee)))
+                    .build()
+        }
+        ExoPlayer.Builder(context, renderers).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(asked))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).build().apply {
                 addListener(monitor)
@@ -138,4 +145,45 @@ class MusicService : MediaSessionService() {
     /** The app swiped away: music that isn't playing goes with it. */
     override fun onTaskRemoved(rootIntent: Intent?) { if (session?.player?.playWhenReady != true) stopSelf() }
     override fun onDestroy() { session?.release(); session = null; super.onDestroy() }
+}
+
+/** Each buffer the music player decodes, folded to mono for [AudioSpectrum]. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private object SpectrumTee : androidx.media3.exoplayer.audio.TeeAudioProcessor.AudioBufferSink {
+    private var channels = 2
+    private var encoding = C.ENCODING_PCM_16BIT
+    private var mono = FloatArray(4096)
+
+    override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
+        channels = channelCount.coerceAtLeast(1); this.encoding = encoding
+        AudioSpectrum.reset(sampleRateHz)
+    }
+
+    override fun handleBuffer(buffer: java.nio.ByteBuffer) {
+        runCatching {
+            val b = buffer.duplicate().order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            val bytes = when (encoding) { C.ENCODING_PCM_FLOAT, C.ENCODING_PCM_32BIT -> 4; C.ENCODING_PCM_24BIT -> 3; C.ENCODING_PCM_8BIT -> 1; else -> 2 }
+            val frame = bytes * channels
+            val frames = (b.limit() - b.position()) / frame
+            if (frames <= 0) return
+            if (mono.size < frames) mono = FloatArray(frames)
+            var pos = b.position()
+            for (f in 0 until frames) {
+                var sum = 0f
+                for (ch in 0 until channels) {
+                    val p = pos + ch * bytes
+                    sum += when (encoding) {
+                        C.ENCODING_PCM_FLOAT -> b.getFloat(p)
+                        C.ENCODING_PCM_32BIT -> b.getInt(p) / 2147483648f
+                        C.ENCODING_PCM_24BIT -> ((b.get(p).toInt() and 0xff) or ((b.get(p + 1).toInt() and 0xff) shl 8) or (b.get(p + 2).toInt() shl 16)) / 8388608f
+                        C.ENCODING_PCM_8BIT -> ((b.get(p).toInt() and 0xff) - 128) / 128f
+                        else -> b.getShort(p) / 32768f
+                    }
+                }
+                mono[f] = sum / channels
+                pos += frame
+            }
+            AudioSpectrum.feed(mono, frames)
+        }
+    }
 }

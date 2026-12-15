@@ -16,4 +16,13 @@ class LyricsTest {
         assertNull(parseLyrics("  \n"))
         assertEquals("[01:02.34]", lrcStamp(62_340))
     }
+    @Test fun names() {
+        assertEquals("Aeroplane", lyricsTitle("Aeroplane (From \"Scene\")"))
+        assertEquals("Song", lyricsTitle("Song - From \"X\""))
+        assertEquals("Kesariya", lyricsTitle("Kesariya [Official Video]"))
+        assertEquals("Hello", lyricsTitle("Hello (feat. Bob)"))
+        assertEquals("Normal Song", lyricsTitle("Normal Song"))
+        assertEquals("Sushin Shyam", lyricsArtist("Sushin Shyam, Gana Bala"))
+        assertEquals("Apocalyptica", lyricsArtist("Apocalyptica"))
+    }
 }

@@ -63,6 +63,7 @@ object MusicIcons {
     val dots = Icons.huge("M11.9967 12.5V12M11.9967 6.5V6M11.9967 18.5V18M12.9967 12.5C12.9967 11.9477 12.549 11.5 11.9967 11.5C11.4444 11.5 10.9967 11.9477 10.9967 12.5C10.9967 13.0523 11.4444 13.5 11.9967 13.5C12.549 13.5 12.9967 13.0523 12.9967 12.5ZM12.9967 6.5C12.9967 5.94772 12.549 5.5 11.9967 5.5C11.4444 5.5 10.9967 5.94772 10.9967 6.5C10.9967 7.05228 11.4444 7.5 11.9967 7.5C12.549 7.5 12.9967 7.05228 12.9967 6.5ZM12.9967 18.5C12.9967 17.9477 12.549 17.5 11.9967 17.5C11.4444 17.5 10.9967 17.9477 10.9967 18.5C10.9967 19.0523 11.4444 19.5 11.9967 19.5C12.549 19.5 12.9967 19.0523 12.9967 18.5Z") // MoreVertical
     val queue = Icons.huge("M2 3L20 3", "M2 10L15 10", "M2 17L9 17", "M18.25 19C18.25 20.6569 16.8509 22 15.125 22C13.3991 22 12 20.6569 12 19C12 17.3431 13.3991 16 15.125 16C16.8509 16 18.25 17.3431 18.25 19ZM18.25 19V10C18.6667 10.6 19 13.12 22 13.6") // Playlist03
     val words = Icons.huge("M3 3H21", "M3 9H11", "M3 15H21", "M3 21H11") // TextAlignLeft
+    val sparkle = Icons.huge("M12 3L13.7 8.3L19 10L13.7 11.7L12 17L10.3 11.7L5 10L10.3 8.3Z", "M18.5 15L19.2 16.8L21 17.5L19.2 18.2L18.5 20L17.8 18.2L16 17.5L17.8 16.8Z", "M5.5 2L6.1 3.4L7.5 4L6.1 4.6L5.5 6L4.9 4.6L3.5 4L4.9 3.4Z") // Sparkles: the hologram
     val note = Icons.huge("M3 18.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0z", "M15 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z", "M10 18.5L10 7C10 6.07655 10 5.61483 10.2635 5.32794C10.5269 5.04106 11.0175 4.9992 11.9986 4.91549C16.022 4.57222 18.909 3.26005 20.3553 2.40978C20.6508 2.236 20.7986 2.14912 20.8993 2.20672C21 2.26432 21 2.4315 21 2.76587V16", "M10 10C15.8667 10 19.7778 7.66667 21 7") // MusicNote03
     val person = Icons.huge("M20 21.0001C19.713 17.269 16.7289 14.3151 12.995 14.0662L12 13.9999C11.6446 14.0096 11.3134 14.0225 11.0008 14.0378C7.3 14.2192 4.28417 17.3057 4 21.0001", "M8 6.99988a4 4 0 1 0 8 0a4 4 0 1 0 -8 0z") // User
     val radio = Icons.huge("M2 13C2 9.70017 2 8.05025 2.87868 7.02513C3.75736 6 5.17157 6 8 6H16C18.8284 6 20.2426 6 21.1213 7.02513C22 8.05025 22 9.70017 22 13C22 16.2998 22 17.9497 21.1213 18.9749C20.2426 20 18.8284 20 16 20H8C5.17157 20 3.75736 20 2.87868 18.9749C2 17.9497 2 16.2998 2 13Z", "M6 20V22M18 20V22", "M5 6L19 2", "M9 11H6", "M12 13a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z", "M7.125 15H7M7.25 15C7.25 15.1381 7.13807 15.25 7 15.25C6.86193 15.25 6.75 15.1381 6.75 15C6.75 14.8619 6.86193 14.75 7 14.75C7.13807 14.75 7.25 14.8619 7.25 15Z") // Radio02
@@ -823,7 +824,11 @@ fun NowPlayingScreen(modifier: Modifier = Modifier) {
             }
             if (wide) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(40.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-                    BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth(), contentAlignment = Alignment.Center) { val size = minOf(maxWidth, maxHeight, 460.dp); Art(s.title, s.art, size, round = s.live, radius = 10.dp) }
+                    BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        val size = minOf(maxWidth, maxHeight, 460.dp)
+                        if (store.prefs.hologram) { val style = HoloStyle.of(store.prefs.hologramStyle); HologramStage(style, p.playing, s.title, s.art, onNext = { val all = HoloStyle.entries; store.setPrefs { it.copy(hologramStyle = all[(all.indexOf(style) + 1) % all.size].key) } }, modifier = Modifier.size(size)) }
+                        else Art(s.title, s.art, size, round = s.live, radius = 10.dp)
+                    }
                     controls()
                 }
                 Box(Modifier.weight(1f).fillMaxHeight().padding(bottom = 16.dp)) { if (part == NowPart.Lyrics) LyricsPart(s) else QueuePart(nav) }
@@ -849,6 +854,7 @@ fun NowPlayingScreen(modifier: Modifier = Modifier) {
 @Composable
 private fun NowFull(s: Song, modifier: Modifier, nav: Nav?, show: (NowPart) -> Unit) {
     val store = LocalStore.current; val p = store.music.player; val type = LocalType.current; val m = store.music
+    if (store.prefs.hologram) return NowHolo(s, modifier, nav, show)
     val colour = rememberCoverColour(s.art).value.let { if (it == Ink.base) Color(0xFF1C1C22) else it }
     var lyrics by remember(s.key) { mutableStateOf<Lyrics?>(null) }
     LaunchedEffect(s.key) { lyrics = runCatching { m.lyrics.of(s) }.getOrNull() }
@@ -872,7 +878,7 @@ private fun NowFull(s: Song, modifier: Modifier, nav: Nav?, show: (NowPart) -> U
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 Tap(Icons.down, size = 26.dp) { p.open = false }
                 Txt(p.queue.from?.let { tr("Playing from {1}", it.name) } ?: tr("Now playing"), type.small.copy(textAlign = TextAlign.Center, color = Color.White.copy(alpha = .9f), fontWeight = FontWeight.SemiBold), Modifier.weight(1f), maxLines = 1)
-                Spacer(Modifier.width(26.dp))
+                Tap(MusicIcons.sparkle, false, 22.dp, Color.White, said = tr("Hologram")) { store.setPrefs { it.copy(hologram = true) } }
             }
             Spacer(Modifier.weight(1f))
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
@@ -910,9 +916,71 @@ private fun NowFull(s: Song, modifier: Modifier, nav: Nav?, show: (NowPart) -> U
     }
 }
 
+/** CineXDR's violet: the play button and how far the song is, under the hologram. */
+private val HoloViolet = Color(0xFFA48BFF)
+
+/**
+ * Now Playing on a phone with the hologram on, as CineXDR (Mkvplex X) has it: a dark violet page, the cover in the middle
+ * of light that moves with the music (a touch changes its style), the song's name beneath, where it is, and the buttons
+ * with play and pause in a violet disc. The sparkles at the top turn the hologram off, back to the cover edge to edge.
+ */
+@Composable
+private fun NowHolo(s: Song, modifier: Modifier, nav: Nav?, show: (NowPart) -> Unit) {
+    val store = LocalStore.current; val p = store.music.player; val type = LocalType.current; val m = store.music
+    val colour = rememberCoverColour(s.art).value.let { if (it == Ink.base) Color(0xFF2B2150) else it }
+    var lyrics by remember(s.key) { mutableStateOf<Lyrics?>(null) }
+    LaunchedEffect(s.key) { lyrics = runCatching { m.lyrics.of(s) }.getOrNull() }
+    val line = lyrics?.takeIf { it.timed }?.let { l -> l.lineAt(p.positionMs + 300).takeIf { it >= 0 }?.let { l.lines[it].second } }
+    val style = HoloStyle.of(store.prefs.hologramStyle)
+    val top = lerp(Color(0xFF2B2150), colour, .3f)
+    Box(modifier.fillMaxSize().background(Brush.verticalGradient(0f to top, .55f to Color(0xFF0B0812), 1f to Color.Black))) {
+        Column(Modifier.fillMaxSize().clearOfTop().navigationBarsPadding().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+                Tap(Icons.down, size = 26.dp) { p.open = false }
+                Txt(p.queue.from?.let { tr("Playing from {1}", it.name) } ?: tr("Now playing"), type.title.copy(fontSize = 20.sp, textAlign = TextAlign.Center, color = Color.White), Modifier.weight(1f), maxLines = 1)
+                Tap(MusicIcons.sparkle, true, 24.dp, HoloViolet, said = tr("Hologram")) { store.setPrefs { it.copy(hologram = false) } }
+                Tap(MusicIcons.queue, false, 22.dp, Color.White, said = tr("Queue")) { show(NowPart.Queue) }
+            }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val side = minOf(maxWidth, maxHeight, 400.dp)
+                HologramStage(style, p.playing, s.title, s.art, onNext = {
+                    val all = HoloStyle.entries
+                    store.setPrefs { it.copy(hologramStyle = all[(all.indexOf(style) + 1) % all.size].key) }
+                }, modifier = Modifier.size(side))
+            }
+            Txt(s.title, type.title.copy(fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center), Modifier.fillMaxWidth(), maxLines = 2)
+            Txt(listOfNotNull(s.artist ?: if (s.live) tr("Live") else null, s.album).filter { it.isNotBlank() }.joinToString(" · "),
+                type.body.copy(color = Color.White.copy(alpha = .62f), fontSize = 17.sp, textAlign = TextAlign.Center),
+                Modifier.fillMaxWidth().padding(top = 4.dp).then(if (s.artistId != null) Modifier.pressable(8.dp) { p.open = false; nav?.push(Screen.MusicOf(MusicItem(MusicKind.Artist, s.artistId, s.artist ?: s.title, s.source))) } else Modifier), maxLines = 1)
+            // The line being sung, as a way into the words.
+            if (line != null) Txt(line.ifEmpty { "♪" }, type.body.copy(color = HoloViolet, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+                Modifier.fillMaxWidth().padding(top = 10.dp).pressable(8.dp) { show(NowPart.Lyrics) }, maxLines = 1)
+            Box(Modifier.padding(top = if (line != null) 10.dp else 20.dp)) { ThinBar(p.positionMs, p.durationMs, s.live, HoloViolet) { p.seek(it) } }
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+                    Tap(MusicIcons.shuffle, p.queue.shuffled, 22.dp, if (p.queue.shuffled) HoloViolet else Color.White.copy(alpha = .8f)) { p.shuffle() }
+                    Box(Modifier.size(56.dp).pressable(28.dp) { p.previous() }, Alignment.Center) { Icon(Icons.previous, 30.dp, Color.White) }
+                    Box(Modifier.size(80.dp).background(HoloViolet, CircleShape).pressable(40.dp) { p.toggle() }, Alignment.Center) {
+                        if (p.buffering && p.playing) Busy(Modifier.width(40.dp)) else Icon(if (p.playing) Icons.pause else Icons.play, 36.dp, Color(0xFF120D1F))
+                    }
+                    Box(Modifier.size(56.dp).pressable(28.dp) { p.next() }, Alignment.Center) { Icon(Icons.next, 30.dp, Color.White) }
+                    Tap(if (p.queue.repeat == Repeat.One) MusicIcons.repeatOne else MusicIcons.repeat, p.queue.repeat != Repeat.Off, 22.dp,
+                        if (p.queue.repeat != Repeat.Off) HoloViolet else Color.White.copy(alpha = .8f)) { p.repeat() }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+                    Tap(MusicIcons.words, false, 20.dp, Color.White.copy(alpha = .8f), said = tr("Words")) { show(NowPart.Lyrics) }
+                    val liked = m.saved.likes(s)
+                    if (!s.live) Tap(if (liked) MusicIcons.heart else MusicIcons.heartLine, liked, 21.dp, if (liked) HoloViolet else Color.White.copy(alpha = .8f)) { m.like(s) }
+                    Tap(MusicIcons.dots, false, 21.dp, Color.White.copy(alpha = .8f)) { nav?.let { n -> songSheet(store, n, s) } }
+                }
+            }
+        }
+    }
+}
+
 /** A hairline of where in the song, its time gone at one end and its time left at the other. */
 @Composable
-private fun ThinBar(position: Long, duration: Long, live: Boolean, onSeek: (Long) -> Unit) {
+private fun ThinBar(position: Long, duration: Long, live: Boolean, fill: Color = Color.White, onSeek: (Long) -> Unit) {
     val type = LocalType.current
     var dragging by remember { mutableStateOf<Float?>(null) }
     val part = dragging ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
@@ -926,7 +994,7 @@ private fun ThinBar(position: Long, duration: Long, live: Boolean, onSeek: (Long
         }) {
             val y = size.height / 2; val h = (if (dragging != null) 9 else 6).dp.toPx()
             drawRoundRect(Color.White.copy(alpha = .25f), Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h / 2))
-            if (!live) drawRoundRect(Color.White, Offset(0f, y - h / 2), Size(size.width * part, h), CornerRadius(h / 2))
+            if (!live) drawRoundRect(fill, Offset(0f, y - h / 2), Size(size.width * part, h), CornerRadius(h / 2))
         }
         Row(Modifier.fillMaxWidth()) {
             val at = dragging?.let { (it * duration).toLong() } ?: position
