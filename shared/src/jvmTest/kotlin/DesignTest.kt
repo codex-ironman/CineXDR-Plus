@@ -45,6 +45,12 @@ class DesignTest {
     private val tabs: @Composable (Nav) -> Unit = { nav -> Tabs(nav, false, rememberSaveableStateHolder()) }
 
     @Test fun home() { for (d in Design.entries) shot("home", d, page = tabs) }
+    @Test fun banner() { for (d in Design.entries) shot("banner", d, page = { nav ->
+        androidx.compose.foundation.lazy.LazyColumn {
+            item { Banner((1..5).map { Title("Harbour Lights $it", "https://x/$it", "s/p", type = "Movie", year = 2026) }, nav, 20.dp) {} }
+            item { RowName("Popular", Modifier.padding(20.dp)) }
+        }
+    }) }
     @Test fun narrow() = shot("home", Design.Cinema, 360, page = tabs) { _, nav -> nav.tab = Tab.YouTube }
     @Test fun light() = shot("home", Design.Cinema, room = Room.Light, page = tabs)
     @Test fun stremio() { for (d in Design.entries) shot("stremio", d, page = tabs) { _, nav -> nav.tab = Tab.Explore } }
