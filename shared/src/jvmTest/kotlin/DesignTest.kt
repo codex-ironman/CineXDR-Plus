@@ -17,7 +17,7 @@ import kotlin.test.*
 class DesignTest {
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private class P(real: Platform) : Platform by real {
-        override val hasWindow = false; override val mobile = true; override val isTv = false; override val keyed = false
+        override val hasWindow = false; override val isTv = false; override val keyed = false
         override suspend fun read(name: String): String? = null
         override suspend fun write(name: String, text: String) {}
         override suspend fun fetch(url: String): String = when {
