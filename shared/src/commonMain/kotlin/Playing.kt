@@ -93,6 +93,8 @@ data class Prefs(
     val graphics: Graphics = Graphics.Auto, val room: Room = Room.Ink, val accent: Accent = Accent.Lime, val start: Tab = Tab.Home, val names: Names = Names.Below,
     /** A phone's tabs at the bottom. */
     val dock: Dock = Dock.Classic,
+    /** How the app is laid out and drawn; its colours are [room] and [accent] in either. */
+    val design: Design = Design.Classic,
     /** The tabs slide away while the page scrolls, either way, and back once it stops (not [Dock.Adaptive], which grows small instead). */
     val dockHides: Boolean = true,
     /** Tabs left out of the navigation bar: only those [Tab.optional] where it is. */
@@ -234,6 +236,8 @@ fun readingFor(tags: List<String>, lang: String?): Reading {
     }
 }
 enum class Graphics(val word: String) { Auto("What suits this device"), Light("Lighter"), Full("Full"); val label get() = tr(word) }
+/** [Cinema]: rounder posters, the banner a card, names with a mark of the accent, the open tab named, settings in capsules. */
+enum class Design { Classic, Cinema; val label get() = when (this) { Classic -> tr("Classic"); Cinema -> tr("Cinema") } }
 /** Classic: solid. The others are frosted glass: icons only; icons only and small while scrolling down; icons with their names. */
 enum class Dock(val word: String) { Classic("Classic"), Compact("Compact"), Adaptive("Adaptive"), Expanded("Always expanded"); val label get() = tr(word) }
 /** Keep watching's cards as chosen, else posters on a phone or tablet and the episode's picture on a television or computer. */

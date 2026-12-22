@@ -31,7 +31,7 @@ import androidx.compose.ui.zIndex
 
 /** Where a line of settings lies among those beside it: the group's ends are round, the lines between it nearly square. */
 internal enum class End { Only, First, Middle, Last;
-    val shape get() = when (this) { Only -> RoundedCornerShape(20.dp); First -> RoundedCornerShape(20.dp, 20.dp, 6.dp, 6.dp); Middle -> RoundedCornerShape(6.dp); Last -> RoundedCornerShape(6.dp, 6.dp, 20.dp, 20.dp) } }
+    val shape get() = if (Ink.cinema) RoundedCornerShape(27.dp) else when (this) { Only -> RoundedCornerShape(20.dp); First -> RoundedCornerShape(20.dp, 20.dp, 6.dp, 6.dp); Middle -> RoundedCornerShape(6.dp); Last -> RoundedCornerShape(6.dp, 6.dp, 20.dp, 20.dp) } }
 
 /** Where the [Pick] or [Dial] being drawn lies in its group; none outside a [grouped] list. */
 internal val LocalEnd = staticCompositionLocalOf<End?> { null }
@@ -62,7 +62,7 @@ fun LazyListScope.grouped(gap: Dp = 8.dp, build: LazyListScope.() -> Unit) {
         val end = if (!line) null else when { up && down -> End.Middle; up -> End.Last; down -> End.First; else -> End.Only }
         // The list isn't told the kind: it is for the groups alone.
         item(e.key) {
-            Box(Modifier.padding(top = if (i == 0) 0.dp else if (up) 2.dp else gap).overNeighboursWhenLit()) {
+            Box(Modifier.padding(top = if (i == 0) 0.dp else if (up) (if (Ink.cinema) 7.dp else 2.dp) else gap).overNeighboursWhenLit()) {
                 CompositionLocalProvider(LocalEnd provides end) { e.content(this@item) }
             }
         }
@@ -134,7 +134,7 @@ internal val Part.about: String? get() = when (this) {
 /** A picture in its colour on a tile of it, as on the first page of Settings. */
 @Composable
 internal fun HueTile(icon: androidx.compose.ui.graphics.vector.ImageVector, hue: Color, size: Dp = 38.dp) =
-    Box(Modifier.size(size).background(hue.copy(alpha = if (Ink.light) .14f else .2f), RoundedCornerShape(size * .32f)), Alignment.Center) { Icon(icon, size * .53f, hue) }
+    Box(Modifier.size(size).background(hue.copy(alpha = if (Ink.light) .14f else .2f), RoundedCornerShape(size * if (Ink.cinema) .5f else .32f)), Alignment.Center) { Icon(icon, size * .53f, hue) }
 
 /** The top of a page of Settings: the way back, its picture, its name, and what it is for. */
 @Composable

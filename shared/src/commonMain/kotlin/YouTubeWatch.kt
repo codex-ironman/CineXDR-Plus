@@ -48,6 +48,8 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     var subscribing by remember(v.id) { mutableStateOf(false) }
     var confirmed by remember(v.id, google.sessionRevision) { mutableStateOf(false) }
     var about by remember(v.id, google.sessionRevision) { mutableStateOf<YouTubeAbout?>(null) }
+    var aboutFailed by remember(v.id, google.sessionRevision) { mutableStateOf(false) }
+    var aboutAgain by remember(v.id) { mutableIntStateOf(0) }
     var streams by remember(v.id) { mutableStateOf<Streams?>(null) }
     var at by remember(v.id) { mutableIntStateOf(0) }
     var error by remember(v.id) { mutableStateOf<String?>(null) }
@@ -59,6 +61,9 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     var seq by remember(v.id) { mutableIntStateOf(0) }
     var resumeAt by remember(v.id) { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
+    /** The light or the sound being set by a swipe, and how far it is: its bar shows meanwhile. */
+    var level by remember { mutableStateOf<Pair<Swipe, Float>?>(null) }
+    var levelLeft by remember { mutableStateOf(true) }
     var openedAt by remember(v.id) { mutableLongStateOf(0L) }
     fun open(list: Streams, i: Int, fromMs: Long) {
         val l = list.links.getOrNull(i) ?: run { error = tr("This video can't be played now"); return }
@@ -69,9 +74,17 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
     // Give the player the first network turn. Keep related videos available even on a slow start.
     LaunchedEffect(v.id, google.sessionRevision) {
         withTimeoutOrNull(3_000L) { snapshotFlow { player.showing || error != null }.first { it } }
-        about = try { yt.watch(v.id) }
-        catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (_: Exception) { null }
+        while (true) {
+            aboutFailed = false
+            about = try { yt.watch(v.id) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { null }
+            // It didn't come, or came with nothing: said so, rather than grey boxes for ever, and asked again when pressed.
+            aboutFailed = about?.related.isNullOrEmpty()
+            if (!aboutFailed) break
+            val asked = aboutAgain
+            snapshotFlow { aboutAgain }.first { it != asked }
+        }
     }
     LaunchedEffect(about, player.playing, player.showing) {
         val next = about?.related?.firstOrNull { !it.live } ?: return@LaunchedEffect
@@ -170,6 +183,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
             store.platform.fullScreen(true)
             onDispose {
                 store.platform.turn(null)
+                store.platform.brightness(null)
                 store.platform.fullScreen(false)
             }
         }
@@ -300,18 +314,29 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
             .pointerInput(mini, fullscreen, canMinimize, inlineFull) {
                 if (mini || !inlineFull) return@pointerInput
                 var distance = 0f
+                var slides = Swipe.None
                 val threshold = 56.dp.toPx()
                 detectVerticalDragGestures(
-                    onDragStart = { distance = 0f },
-                    onDragCancel = { distance = 0f },
+                    onDragStart = { distance = 0f; levelLeft = it.x < size.width / 2; slides = if (fullscreen) sideSwipe(it.x, size.width, store.prefs.leftSwipe, store.prefs.rightSwipe) else Swipe.None },
+                    onDragCancel = { distance = 0f; level = null },
                     onDragEnd = {
-                        when (watchSwipe(distance, threshold, fullscreen, canMinimize)) {
+                        level = null
+                        if (slides == Swipe.None) when (watchSwipe(distance, threshold, fullscreen, canMinimize)) {
                             WatchSwipe.ToggleFull -> full()
                             WatchSwipe.Minimize -> back()
                             WatchSwipe.None -> Unit
                         }
                     }
-                ) { change, dy -> change.consume(); distance += dy }
+                ) { change, dy ->
+                    change.consume(); distance += dy
+                    // Full screen, the sides are light and sound, as in the app's other player (which side is which, in Settings, Player).
+                    val by = -dy / size.height.coerceAtLeast(1)
+                    when (slides) {
+                        Swipe.Brightness -> level = slides to store.platform.nudgeBrightness(by)
+                        Swipe.Volume -> level = slides to store.platform.nudgeVolume(by)
+                        Swipe.None -> Unit
+                    }
+                }
             }
             .pointerInput(mini) { detectTapGestures(
                 onTap = { if (mini) nav.push(s) else controls = !controls; touched++ },
@@ -323,6 +348,7 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
                 if (error == null) Busy(Modifier.align(Alignment.Center))
             }
             error?.let { Txt(it, type.label.copy(color = Color.White), Modifier.align(Alignment.Center).background(Color(0xCC000000), RoundedCornerShape(10.dp)).padding(12.dp), 2) }
+            level?.let { (what, part) -> LevelBar(what, part, Modifier.align(if (levelLeft) Alignment.CenterStart else Alignment.CenterEnd)) }
             if (mini) {
                 Box(Modifier.align(Alignment.TopStart).size(44.dp).pressable(22.dp) { player.toggle() }
                     .background(Color.Black.copy(alpha = .5f), CircleShape), Alignment.Center) {
@@ -386,13 +412,32 @@ fun YouTubeWatchScreen(s: Screen.YouTubeWatch, nav: Nav) {
             }
             item { Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(Ink.raised)) }
             val next = about?.related
-            if (next == null) items(5) { Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (aboutFailed) item {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Txt(tr("The next videos didn't load"), type.body, Modifier.weight(1f), 2)
+                    Button(tr("Try again"), Icons.refresh) { aboutAgain++ }
+                }
+            }
+            else if (next == null) items(5) { Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.width(168.dp).aspectRatio(16 / 9f).background(Ink.raised, RoundedCornerShape(10.dp)))
                 Box(Modifier.weight(1f).height(40.dp).background(Ink.raised, RoundedCornerShape(6.dp)))
             } }
             else items(next, key = { it.id }) { r -> NextRow(r) { nav.pop(); nav.push(Screen.YouTubeWatch(r)) } }
         }
     }
+    }
+}
+
+/** How bright or how loud it is, beside the side the finger is on, while it is being set. */
+@Composable
+private fun LevelBar(what: Swipe, part: Float, modifier: Modifier) {
+    Column(modifier.padding(horizontal = 28.dp).background(Color.Black.copy(alpha = .6f), RoundedCornerShape(22.dp)).padding(horizontal = 12.dp, vertical = 14.dp),
+        Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
+        Txt("${(part * 100).toInt()}", LocalType.current.small.copy(color = Color.White))
+        Box(Modifier.size(6.dp, 110.dp).background(Color.White.copy(alpha = .28f), CircleShape), Alignment.BottomCenter) {
+            Box(Modifier.fillMaxWidth().fillMaxHeight(part.coerceIn(0f, 1f)).background(Ink.pandan, CircleShape))
+        }
+        Icon(if (what == Swipe.Volume) Icons.sound else Icons.sparkle, 18.dp, Color.White)
     }
 }
 

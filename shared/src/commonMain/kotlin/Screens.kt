@@ -154,7 +154,7 @@ fun HomeScreen(nav: Nav) {
         if (watching.isNotEmpty() || away.isNotEmpty()) item(key = " watching", contentType = 4) {
             Column(Modifier.padding(bottom = 22.dp)) {
                 Row(Modifier.fillMaxWidth().padding(start = edge, end = edge, bottom = 10.dp).height(32.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Txt(if (media == Media.Manga || media == Media.Novels) tr("Keep reading") else tr("Keep watching"), type.row, Modifier.weight(1f))
+                    RowName(if (media == Media.Manga || media == Media.Novels) tr("Keep reading") else tr("Keep watching"), Modifier.weight(1f))
                     // Right from the last card comes here; down goes back.
                     if (watching.isNotEmpty()) Row(Modifier.focusRequester(clear).focusProperties { down = starts[0] }.pressable(16.dp) { clearWatching() }.padding(horizontal = 10.dp, vertical = 6.dp)) { Txt(tr("Clear all"), type.small) }
                 }
@@ -196,7 +196,7 @@ fun HomeScreen(nav: Nav) {
         }
         if (categories.isNotEmpty() && rows.isNotEmpty()) item(key = "categories", contentType = 3) {
             Column(Modifier.padding(bottom = 26.dp)) {
-                Txt(tr("Categories"), type.row, Modifier.padding(start = edge, bottom = 12.dp))
+                RowName(tr("Categories"), Modifier.padding(start = edge, bottom = 12.dp))
                 val names = remember(categories, Labels.called, Labels.meant, Labels.on) { saidAll(categories.map { it.name }) }
                 Margins(edge, edge) { val drag = rememberLazyListState(); LazyRow(state = drag, modifier = Modifier.mouseDrags(drag).focusRestorer(starts[1]).focusGroup(), contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(categories.size, key = { categories[it].id }, contentType = { 0 }) { i ->

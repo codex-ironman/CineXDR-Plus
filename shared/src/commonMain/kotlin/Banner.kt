@@ -184,11 +184,12 @@ fun Banner(titles: List<Title>, nav: Nav, edge: Dp, modifier: Modifier = Modifie
             ) { val read = t.read; Icon(if (read) Icons.book else Icons.play, 18.dp, Ink.on); Txt(if (read) tr("Read") else tr("Watch"), type.label.copy(color = Ink.on)) }
             dots(Modifier)
         }
-    } else BoxWithConstraints(modifier.then(keys).fillMaxWidth()) {
-        // From the very top, edge to edge, and gone by where the rows begin.
-        val w = maxWidth; val h = bannerHeight(w)
+    } else BoxWithConstraints(bannerFrame(edge).then(modifier).then(keys).fillMaxWidth()) {
+        // From the very top, edge to edge, and gone by where the rows begin; in the Cinema design a card under the buttons.
+        val card = Ink.cinema
+        val w = maxWidth; val h = if (card) cardHeight(w) else bannerHeight(w)
         SideEffect { room = with(density) { androidx.compose.ui.unit.IntSize(w.toPx().toInt(), h.toPx().toInt()) } }
-        Box(Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent { drawContent(); drawRect(Brush.verticalGradient(.5f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn) }) {
+        Box(if (card) Modifier else Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent { drawContent(); drawRect(Brush.verticalGradient(.5f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn) }) {
             val far = with(density) { w.toPx() }
             // A push goes on as a strip does, with the next one beside it; by itself one settles over the other.
             val side by remember(page) { derivedStateOf { if (slide.value < 0f) 1 else if (slide.value > 0f) -1 else 0 } }
@@ -210,8 +211,9 @@ fun Banner(titles: List<Title>, nav: Nav, edge: Dp, modifier: Modifier = Modifie
             }
         }
         // For what lies over it.
-        Box(Modifier.size(w, h).drawBehind { drawRect(Brush.verticalGradient(0f to Ink.base.copy(alpha = .55f), .22f to Color.Transparent, .5f to Color.Transparent, .88f to Ink.base.copy(alpha = .6f), 1f to Color.Transparent)) })
-        Column(Modifier.size(w, h).padding(start = edge, end = edge, bottom = 10.dp), Arrangement.Bottom) {
+        if (card) Box(Modifier.size(w, h).drawBehind { drawRect(Brush.verticalGradient(.38f to Color.Transparent, .72f to Ink.base.copy(alpha = .72f), 1f to Ink.base.copy(alpha = .96f))) })
+        else Box(Modifier.size(w, h).drawBehind { drawRect(Brush.verticalGradient(0f to Ink.base.copy(alpha = .55f), .22f to Color.Transparent, .5f to Color.Transparent, .88f to Ink.base.copy(alpha = .6f), 1f to Color.Transparent)) })
+        Column(Modifier.size(w, h).padding(start = if (card) 18.dp else edge, end = if (card) 18.dp else edge, bottom = if (card) 18.dp else 10.dp), Arrangement.Bottom) {
             // A phone's screen is narrow: the name smaller, so a long one keeps to two lines and leaves the picture seen.
             Txt(t.name, type.hero.copy(fontSize = 30.sp, lineHeight = 33.sp, letterSpacing = (-0.5).sp), line(0), 2)
             // What it is: its genres as the source says them, in the reader's words, and its year. The pill above says the source.
@@ -235,6 +237,15 @@ fun Banner(titles: List<Title>, nav: Nav, edge: Dp, modifier: Modifier = Modifie
 @Composable
 private fun bannerHeight(w: Dp): Dp = minOf(w * 1.08f, 470.dp) + barHeight()
 
+/** The Cinema design's banner: a card with round corners, clear of the buttons above it. */
+@Composable
+private fun bannerFrame(edge: Dp): Modifier {
+    if (!Ink.cinema) return Modifier
+    val shape = RoundedCornerShape(28.dp)
+    return Modifier.padding(start = edge - 4.dp, end = edge - 4.dp, top = barHeight() + 68.dp).clip(shape).border(1.dp, (if (Ink.light) Color.Black else Color.White).copy(alpha = .1f), shape)
+}
+private fun cardHeight(w: Dp): Dp = minOf(w * 1.2f, 470.dp)
+
 /** Where the banner will be, of its very size: nothing below moves when it comes. */
 @Composable
 fun BannerBones(edge: Dp) {
@@ -242,7 +253,8 @@ fun BannerBones(edge: Dp) {
         Bone(Modifier.fillMaxWidth(.42f).height(40.dp)); Spacer(Modifier.height(14.dp)); Bone(Modifier.width(190.dp).height(13.dp)); Spacer(Modifier.height(14.dp))
         Bone(Modifier.fillMaxWidth(.5f).height(13.dp)); Spacer(Modifier.height(9.dp)); Bone(Modifier.fillMaxWidth(.4f).height(13.dp)); Spacer(Modifier.height(16.dp))
         Bone(Modifier.size(118.dp, 46.dp), 23.dp)
-    } else BoxWithConstraints(Modifier.fillMaxWidth()) {
+    } else if (Ink.cinema) BoxWithConstraints(bannerFrame(edge).fillMaxWidth()) { Bone(Modifier.size(maxWidth, cardHeight(maxWidth)), 28.dp) }
+    else BoxWithConstraints(Modifier.fillMaxWidth()) {
         val w = maxWidth; val h = bannerHeight(w)
         Box(Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent { drawContent(); drawRect(Brush.verticalGradient(.3f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn) }) { Bone(Modifier.size(w, h), 0.dp) }
         Column(Modifier.size(w, h).padding(start = edge, end = edge, bottom = 10.dp), Arrangement.Bottom) { Bone(Modifier.fillMaxWidth(.7f).height(34.dp)); Spacer(Modifier.height(12.dp)); Bone(Modifier.fillMaxWidth(.4f).height(13.dp)); Spacer(Modifier.height(16.dp)); Bone(Modifier.size(118.dp, 46.dp), 23.dp) }

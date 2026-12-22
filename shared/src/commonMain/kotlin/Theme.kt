@@ -25,8 +25,12 @@ import org.jetbrains.compose.resources.Font
 object Ink {
     private var room by mutableStateOf(Room.Ink)
     private var accent by mutableStateOf(Accent.Lime)
+    /** The newer design (Settings, Appearance, Design): see [Design]. */
+    var cinema by mutableStateOf(false); private set
+    /** A poster's corners. */
+    val round get() = if (cinema) 18.dp else 10.dp
     /** [night]: over a video it is dark, whatever is set. */
-    fun use(p: Prefs, dark: Boolean = true, night: Boolean = false) { room = p.room.resolved(dark).let { if (night && it.light) Room.Ink else it }; accent = p.accent }
+    fun use(p: Prefs, dark: Boolean = true, night: Boolean = false) { cinema = p.design == Design.Cinema; room = p.room.resolved(dark).let { if (night && it.light) Room.Ink else it }; accent = p.accent }
     val light get() = room.light
     val base get() = Color(room.base)
     val raised get() = Color(room.raised)
