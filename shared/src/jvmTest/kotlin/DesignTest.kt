@@ -57,4 +57,12 @@ class DesignTest {
     @Test fun stremio() { for (d in Design.entries) shot("stremio", d, page = tabs) { _, nav -> nav.tab = Tab.Explore } }
     @Test fun settings() { for (d in Design.entries) shot("settings", d, page = tabs) { _, nav -> nav.tab = Tab.Settings } }
     @Test fun appearance() { for (d in Design.entries) shot("appearance", d, page = { SettingPage(Part.Appearance, it) }) { _, _ -> onAllNodesWithText("Design").assertCountEquals(2) } }
+    /** The shade behind the time and battery ends there: it once darkened the whole page, in a box that stretches what it holds. */
+    @Test fun shadeEnds() = runComposeUiTest {
+        setContent { Box(Modifier.size(400.dp, 800.dp).background(androidx.compose.ui.graphics.Color.White), propagateMinConstraints = true) { BarShade(40.dp) } }
+        waitForIdle()
+        val img = onRoot().captureToImage().asSkiaBitmap(); fun red(y: Int) = (img.getColor(200, y) shr 16) and 0xFF
+        assertTrue(red(20) < 60, "Dark behind the clock: ${red(20)}")
+        for (y in listOf(52, 100, 400, 700)) assertEquals(255, red(y), "Clear at $y")
+    }
 }

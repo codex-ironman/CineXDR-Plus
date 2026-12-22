@@ -500,12 +500,12 @@ private fun UpdateCapsule(updates: Updates, release: Release, modifier: Modifier
 
 /** The page's own ground behind the system's signs, gone softly beneath them. */
 @Composable
-private fun BarShade() {
-    val h = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+internal fun BarShade(h: androidx.compose.ui.unit.Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()) {
     if (h <= 0.dp) return
-    Box(Modifier.fillMaxWidth().height(h + 10.dp).drawBehind {
-        val a = if (Ink.glass) .82f else .97f
-        drawRect(Brush.verticalGradient(0f to Ink.base.copy(alpha = a), h.toPx() / size.height to Ink.base.copy(alpha = a), 1f to Ink.base.copy(alpha = 0f)))
+    // Drawn to its own height, not measured to it: the box it stands in makes whatever is in it as tall as the page.
+    Box(Modifier.fillMaxSize().drawBehind {
+        val a = if (Ink.glass) .82f else .97f; val bar = h.toPx(); val end = (h + 10.dp).toPx()
+        drawRect(Brush.verticalGradient(0f to Ink.base.copy(alpha = a), bar / end to Ink.base.copy(alpha = a), 1f to Ink.base.copy(alpha = 0f), startY = 0f, endY = end), size = androidx.compose.ui.geometry.Size(size.width, end))
     })
 }
 
