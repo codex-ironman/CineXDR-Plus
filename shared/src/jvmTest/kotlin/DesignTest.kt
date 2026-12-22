@@ -15,7 +15,7 @@ import kotlin.test.*
 /** Both designs on a phone, with two add-ons of one name (their rows once closed the app). Pictures: LOOKS=<folder>. */
 @OptIn(ExperimentalTestApi::class)
 class DesignTest {
-    private val scope = CoroutineScope(Dispatchers.Unconfined)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private class P(real: Platform) : Platform by real {
         override val hasWindow = false; override val isTv = false; override val keyed = false
         override suspend fun read(name: String): String? = null
