@@ -26,8 +26,8 @@ class DesignTest {
             else -> throw java.io.IOException("offline")
         }
     }
-    private fun shot(name: String, design: Design, width: Int = 411, room: Room = Room.Ink, page: @Composable (Nav) -> Unit, more: ComposeUiTest.(Store, Nav) -> Unit = { _, _ -> }) = runComposeUiTest {
-        val store = Store(P(DesktopPlatform(File("/tmp/none"), File("/tmp/none"), scope)), scope); val nav = Nav()
+    private fun shot(name: String, design: Design, width: Int = 411, room: Room = Room.Ink, moves: Boolean = false, page: @Composable (Nav) -> Unit, more: ComposeUiTest.(Store, Nav) -> Unit = { _, _ -> }) = runComposeUiTest {
+        val store = Store(P(DesktopPlatform(File("/tmp/none"), File("/tmp/none"), scope)), scope); val nav = Nav(); if (moves) mainClock.autoAdvance = false
         runBlocking {
             store.start().join(); store.setPrefs { it.copy(design = design, room = room) }
             store.addAddon("https://one.example/manifest.json").await(); store.addAddon("https://two.example/manifest.json").await()
@@ -36,16 +36,17 @@ class DesignTest {
         setContent { CompositionLocalProvider(LocalStore provides store, LocalType provides rememberType(), LocalWide provides false) {
             Box(Modifier.size(width.dp, 880.dp).background(Ink.base)) { page(nav) }
         } }
-        repeat(12) { Thread.sleep(100); waitForIdle() }
+        repeat(12) { Thread.sleep(100); if (moves) mainClock.advanceTimeByFrame(); waitForIdle() }
         more(store, nav)
-        repeat(8) { Thread.sleep(100); waitForIdle() }
+        repeat(8) { Thread.sleep(100); if (moves) mainClock.advanceTimeBy(100); waitForIdle() }
         System.getenv("LOOKS")?.let { dir -> File(dir).mkdirs(); File(dir, "design-$name-${design.name}-$width${if (room == Room.Ink) "" else room.name}.png").writeBytes(org.jetbrains.skia.Image.makeFromBitmap(onRoot().captureToImage().asSkiaBitmap()).encodeToData()!!.bytes) }
         Ink.use(Prefs())
     }
     private val tabs: @Composable (Nav) -> Unit = { nav -> Tabs(nav, false, rememberSaveableStateHolder()) }
 
     @Test fun home() { for (d in Design.entries) shot("home", d, page = tabs) }
-    @Test fun banner() { for (d in Design.entries) shot("banner", d, page = { nav ->
+    /** Its clock is moved by hand: the banner turns by itself, and is never at rest. */
+    @Test fun banner() { for (d in Design.entries) shot("banner", d, moves = true, page = { nav ->
         androidx.compose.foundation.lazy.LazyColumn {
             item { Banner((1..5).map { Title("Harbour Lights $it", "https://x/$it", "s/p", type = "Movie", year = 2026) }, nav, 20.dp) {} }
             item { RowName("Popular", Modifier.padding(20.dp)) }
