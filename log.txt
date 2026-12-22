@@ -1,0 +1,202 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.4.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+
+> Configure project :shared
+w: ⚠️ Native task 'iosSimulatorArm64Test' is disabled
+Task 'iosSimulatorArm64Test' for target 'ios_simulator_arm64' cannot run on the current host (linux-x86_64).
+Reason: simulator tests require macOS
+Solution: To suppress this warning, add 'kotlin.native.ignoreDisabledTargets=true' to gradle.properties.
+
+w: ⚠️ Cross Compilation with Cinterop Not Supported in Project 'shared'
+In project 'shared', cross compilation to target 'iosArm64' has been disabled because it contains cinterops: 'engine' which cannot be processed on host 'linux_x64'.
+Cinterop libraries require platform-specific native toolchains that aren't available on the current host system.
+Solutions:
+ * Remove the cinterop dependencies 'engine' from target 'iosArm64'
+ * Build on a compatible host platform for this target/cinterop combination
+ * To disable klib cross compilation entirely, add 'kotlin.native.enableKlibsCrossCompilation=false' to your Gradle properties
+
+w: ⚠️ Cross Compilation with Cinterop Not Supported in Project 'shared'
+In project 'shared', cross compilation to target 'iosSimulatorArm64' has been disabled because it contains cinterops: 'engine' which cannot be processed on host 'linux_x64'.
+Cinterop libraries require platform-specific native toolchains that aren't available on the current host system.
+Solutions:
+ * Remove the cinterop dependencies 'engine' from target 'iosSimulatorArm64'
+ * Build on a compatible host platform for this target/cinterop combination
+ * To disable klib cross compilation entirely, add 'kotlin.native.enableKlibsCrossCompilation=false' to your Gradle properties
+
+w: ⚠️ Default Kotlin Hierarchy Template Not Applied Correctly
+The Default Kotlin Hierarchy Template was not applied to 'project ':shared'':
+Explicit .dependsOn() edges were configured for the following source sets:
+[androidMain, iosArm64Main, iosMain, iosSimulatorArm64Main, iosSimulatorArm64Test, iosTest, javaMain, jvmMain, skikoMain]
+
+Consider removing dependsOn-calls or disabling the default template by adding
+    'kotlin.mpp.applyDefaultHierarchyTemplate=false'
+to your gradle.properties
+Solution: Please remove the dependsOn-calls or disable the default template.
+Learn more about hierarchy templates: https://kotl.in/hierarchy-template
+
+w: ⚠️ Disabled Kotlin/Native Targets
+The following Kotlin/Native targets cannot be built on this machine and are disabled:
+iosArm64, iosSimulatorArm64
+Solution: To hide this message, add 'kotlin.native.ignoreDisabledTargets=true' to the Gradle properties.
+
+w: ⚠️ CInterop Commonization Disabled
+The project is using Kotlin Multiplatform with hierarchical structure and disabled 'cinterop commonization'
+
+'cinterop commonization' can be enabled in your 'gradle.properties'
+kotlin.mpp.enableCInteropCommonization=true
+
+To hide this message, add to your 'gradle.properties'
+kotlin.mpp.enableCInteropCommonization.nowarn=true 
+
+The following source sets are affected: 
+[iosMain]
+
+The following cinterops are affected: 
+[cinterop:compilation/compileKotlinIosArm64/engine, cinterop:compilation/compileKotlinIosArm64/mpv, cinterop:compilation/compileKotlinIosSimulatorArm64/engine, cinterop:compilation/compileKotlinIosSimulatorArm64/mpv]
+Solution: Please enable 'cinterop commonization' in your 'gradle.properties'
+See: https://kotlinlang.org/docs/mpp-share-on-platforms.html#use-native-libraries-in-the-hierarchical-structure
+
+
+> Task :shared:checkJvmMainComposeLibrariesCompatibility
+> Task :shared:kmpPartiallyResolvedDependenciesChecker
+> Task :shared:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :shared:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :shared:copyNonXmlValueResourcesForCommonMain
+> Task :shared:prepareComposeResourcesTaskForCommonMain
+> Task :shared:generateResourceAccessorsForCommonMain
+> Task :shared:convertXmlValueResourcesForJavaMain NO-SOURCE
+> Task :shared:copyNonXmlValueResourcesForJavaMain NO-SOURCE
+> Task :shared:prepareComposeResourcesTaskForJavaMain NO-SOURCE
+> Task :shared:generateResourceAccessorsForJavaMain NO-SOURCE
+> Task :shared:convertXmlValueResourcesForJvmMain NO-SOURCE
+> Task :shared:copyNonXmlValueResourcesForJvmMain NO-SOURCE
+> Task :shared:prepareComposeResourcesTaskForJvmMain NO-SOURCE
+> Task :shared:generateResourceAccessorsForJvmMain NO-SOURCE
+> Task :shared:convertXmlValueResourcesForSkikoMain NO-SOURCE
+> Task :shared:copyNonXmlValueResourcesForSkikoMain NO-SOURCE
+> Task :shared:prepareComposeResourcesTaskForSkikoMain NO-SOURCE
+> Task :shared:generateResourceAccessorsForSkikoMain NO-SOURCE
+> Task :shared:generateActualResourceCollectorsForJvmMain
+> Task :shared:generateComposeResClass
+> Task :shared:generateExpectResourceCollectorsForCommonMain
+> Task :shared:trackerIds
+> Task :shared:checkJvmTestComposeLibrariesCompatibility
+> Task :shared:convertXmlValueResourcesForCommonTest NO-SOURCE
+> Task :shared:copyNonXmlValueResourcesForCommonTest NO-SOURCE
+> Task :shared:prepareComposeResourcesTaskForCommonTest NO-SOURCE
+> Task :shared:generateResourceAccessorsForCommonTest NO-SOURCE
+> Task :shared:convertXmlValueResourcesForJvmTest NO-SOURCE
+> Task :shared:copyNonXmlValueResourcesForJvmTest NO-SOURCE
+> Task :shared:prepareComposeResourcesTaskForJvmTest NO-SOURCE
+> Task :shared:generateResourceAccessorsForJvmTest NO-SOURCE
+> Task :shared:assembleJvmMainResources
+> Task :shared:jvmProcessResources
+> Task :shared:processJvmMainResources SKIPPED
+> Task :shared:assembleJvmTestResources
+> Task :shared:jvmTestProcessResources
+> Task :shared:processJvmTestResources SKIPPED
+> Task :shared:compileKotlinJvm
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Direct.kt:89:56 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Progress'.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/DiscoverScreen.kt:447:134 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/DownloadsScreen.kt:37:124 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/DownloadsScreen.kt:47:16 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/ExtensionsScreen.kt:249:259 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/ExtensionsScreen.kt:252:181 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/ExtensionsScreen.kt:259:129 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/ExtensionsScreen.kt:260:142 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/ExtensionsScreen.kt:303:247 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/ExtensionsScreen.kt:303:435 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/ExtensionsScreen.kt:303:504 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/ExtensionsScreen.kt:319:223 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/ExtensionsScreen.kt:341:197 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/ExtensionsScreen.kt:348:193 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Library.kt:69:13 'when' is exhaustive so 'else' is redundant here.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/MusicScreens.kt:398:171 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/NovelReader.kt:364:178 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/NovelReader.kt:367:156 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/PartyUi.kt:250:104 Unnecessary safe call on a non-null receiver of type 'PartyRoom'.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/ProfileScreens.kt:277:236 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/ProfileScreens.kt:283:177 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/ProfileScreens.kt:304:207 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Reader.kt:309:161 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Reader.kt:309:209 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Reader.kt:692:17 'fun rememberTransformableState(onTransformation: (Float, Offset, Float) -> Unit): TransformableState' is deprecated. Prefer remembering a TransformableState with a onTransformation lambda that takes the centroid. This centroid (if specified) is the point at which zooming or rotation should happen around which allows for more natural transformations.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Reader.kt:715:17 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Reader.kt:718:44 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Screens.kt:364:171 Unnecessary safe call on a non-null receiver of type 'Details'.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Screens.kt:539:175 Unnecessary safe call on a non-null receiver of type 'Details'.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Screens.kt:806:281 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Screens.kt:810:203 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/ServersPage.kt:138:65 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/SettingsScreen.kt:63:142 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/SettingsScreen.kt:468:283 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/SettingsScreen.kt:520:214 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/SettingsScreen.kt:523:198 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Sheet.kt:376:94 Unnecessary non-null assertion (!!) on a non-null receiver of type '() -> Unit'.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Store.kt:1649:90 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Profile'.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Store.kt:2254:248 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/Store.kt:2566:24 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/SyncPage.kt:242:391 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/TrackersPage.kt:57:165 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/YouTubeWatch.kt:146:106 Unnecessary safe call on a non-null receiver of type 'Stream'.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/YouTubeWatch.kt:259:99 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/commonMain/kotlin/YouTubeWatch.kt:260:107 Expression is unused.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/javaMain/kotlin/NewPipeYouTube.kt:82:63 'field isVideoOnly: Boolean' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/javaMain/kotlin/NewPipeYouTube.kt:83:170 'field isVideoOnly: Boolean' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/javaMain/kotlin/Smb.kt:94:40 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/javaMain/kotlin/Smb.kt:101:68 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/javaMain/kotlin/Smb.kt:103:68 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/javaMain/kotlin/Smb.kt:107:39 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmMain/kotlin/Desktop.kt:102:136 'fun create(contentType: MediaType?, content: ByteArray, offset: Int = ..., byteCount: Int = ...): RequestBody' is deprecated. Moved to extension function. Put the 'content' argument first to fix Java.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmMain/kotlin/Mpv.kt:128:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/skikoMain/kotlin/MpvPicture.kt:39:44 'val Canvas.nativeCanvas: Canvas' is deprecated. Naming alignment to avoid ambiguity: use [Canvas.skiaCanvas] extension instead.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/skikoMain/kotlin/MpvVideo.kt:53:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+
+> Task :shared:compileJvmMainJava NO-SOURCE
+> Task :shared:jvmMainClasses
+> Task :shared:jvmJar
+
+> Task :shared:compileTestKotlinJvm
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/AddonOffTest.kt:18:23 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/AnimeDesktopLive.kt:47:9 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/BannerTest.kt:16:40 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/DesignTest.kt:29:208 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/DesktopLive.kt:31:9 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/DesktopLive.kt:69:9 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/DesktopLive.kt:92:9 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/DesktopLive.kt:121:9 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/DesktopLive.kt:196:141 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/DesktopLive.kt:212:13 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/DiscoverLive.kt:41:44 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/DiscoverLive.kt:69:9 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/FieldTest.kt:25:36 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/FieldTest.kt:37:49 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/MusicLooksTest.kt:48:142 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/NovelLooksTest.kt:48:104 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/NovelLooksTest.kt:80:30 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/NovelLooksTest.kt:88:28 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/PosterTest.kt:19:25 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/PosterTest.kt:22:36 This declaration needs opt-in. Its usage should be marked with '@coil3.annotation.DelicateCoilApi' or '@OptIn(coil3.annotation.DelicateCoilApi::class)'
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/ReaderLooksTest.kt:45:217 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/ReaderLooksTest.kt:189:71 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/ShotsTest.kt:34:103 'fun runDesktopComposeUiTest(width: Int = ..., height: Int = ..., effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend DesktopComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runDesktopComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/SkyTest.kt:194:16 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/TorrentCardLooks.kt:46:93 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/TrailersTest.kt:104:65 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/TrailersTest.kt:105:59 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/TrailersTest.kt:109:50 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/TrailersTest.kt:118:90 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/TrailersTest.kt:139:70 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+w: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/shared/src/jvmTest/kotlin/WebTest.kt:170:34 'fun runComposeUiTest(effectContext: CoroutineContext = ..., runTestContext: CoroutineContext = ..., testTimeout: Duration = ..., block: suspend ComposeUiTest.() -> Unit): Unit' is deprecated. Use `androidx.compose.ui.test.v2.runComposeUiTest` instead. The v2 APIs use `StandardTestDispatcher` by default to better simulate production behavior where coroutines are queued rather than executed immediately.
+
+> Task :shared:compileJvmTestJava NO-SOURCE
+> Task :shared:jvmTestClasses
+> Task :shared:jvmTest
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797914238983.json
+
+[Incubating] Problems report is available at: file:///home/runner/work/CineXDR-Plus/CineXDR-Plus/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 3m 22s
+18 actionable tasks: 18 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html
+exit 0

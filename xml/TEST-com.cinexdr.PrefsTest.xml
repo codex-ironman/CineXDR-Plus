@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="PrefsTest[jvm]" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-22T04:40:36.534Z" hostname="runnervmee2he" time="0.015">
+  <properties/>
+  <testcase name="sameTitles[jvm]" classname="com.cinexdr.PrefsTest" time="0.001"/>
+  <testcase name="suggestions[jvm]" classname="com.cinexdr.PrefsTest" time="0.003"/>
+  <testcase name="checks[jvm]" classname="com.cinexdr.PrefsTest" time="0.002"/>
+  <testcase name="hidden[jvm]" classname="com.cinexdr.PrefsTest" time="0.001"/>
+  <testcase name="mirror[jvm]" classname="com.cinexdr.PrefsTest" time="0.002"/>
+  <testcase name="answers[jvm]" classname="com.cinexdr.PrefsTest" time="0.001"/>
+  <testcase name="dns[jvm]" classname="com.cinexdr.PrefsTest" time="0.001"/>
+  <testcase name="tints[jvm]" classname="com.cinexdr.PrefsTest" time="0.0"/>
+  <testcase name="otherLetters[jvm]" classname="com.cinexdr.PrefsTest" time="0.002"/>
+  <testcase name="oneOfEach[jvm]" classname="com.cinexdr.PrefsTest" time="0.0"/>
+  <testcase name="fromBefore[jvm]" classname="com.cinexdr.PrefsTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

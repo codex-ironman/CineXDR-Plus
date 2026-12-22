@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="DesignTest[jvm]" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-22T04:40:02.788Z" hostname="runnervmee2he" time="28.861">
+  <properties/>
+  <testcase name="stremio[jvm]" classname="com.cinexdr.DesignTest" time="5.377"/>
+  <testcase name="banner[jvm]" classname="com.cinexdr.DesignTest" time="5.308"/>
+  <testcase name="narrow[jvm]" classname="com.cinexdr.DesignTest" time="2.532"/>
+  <testcase name="home[jvm]" classname="com.cinexdr.DesignTest" time="4.455"/>
+  <testcase name="light[jvm]" classname="com.cinexdr.DesignTest" time="2.177"/>
+  <testcase name="settings[jvm]" classname="com.cinexdr.DesignTest" time="4.858"/>
+  <testcase name="appearance[jvm]" classname="com.cinexdr.DesignTest" time="4.154"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
