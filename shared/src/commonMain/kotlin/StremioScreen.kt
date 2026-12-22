@@ -25,17 +25,20 @@ fun StremioScreen(nav: Nav) {
     val store = LocalStore.current; val type = LocalType.current; val wide = LocalWide.current
     val edge = if (wide) 28.dp else 20.dp; val cardW = cardWidth(true)
     val on = store.saved.addons.filter { !it.off }
-    val rows = remember(on) { store.stremioRows() }
+    var again by remember { mutableIntStateOf(0) }
+    val rows = remember(on, again) { store.stremioRows() }
     LaunchedEffect(rows) { rows.forEach { it.pager.next() } }
     val list = rememberLazyListState(); val scope = rememberCoroutineScope()
     val query = remember { TextFieldState() }
     var searching by remember { mutableStateOf(false) }
     var found by remember { mutableStateOf<List<Title>?>(null) }
     var asked by remember { mutableStateOf("") }
+    var looking by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun search() {
         val q = query.text.toString().trim(); if (q.isEmpty()) return
         asked = q; found = null
-        scope.launch { found = store.stremioSearch(q) }
+        // Only the last one asked for shows: a slow answer to the one before isn't put over it.
+        looking?.cancel(); looking = scope.launch { found = store.stremioSearch(q) }
     }
     val open: (Title) -> Unit = { nav.push(Screen.DetailsOf(it)) }
     val shown = rows.filter { it.pager.items.isNotEmpty() }
@@ -58,14 +61,16 @@ fun StremioScreen(nav: Nav) {
                     Box { Button(tr("Stremio settings"), Icons.puzzle, Look.Primary) { nav.push(Screen.StremioAddons) } }
                 }
             } else if (shown.isEmpty()) item(key = "bones") {
-                if (loading || rows.isNotEmpty() && rows.none { it.pager.failed != null }) Column(Modifier.padding(horizontal = edge)) {
+                // Until each has answered: one that has, with nothing in it, isn't waited for any more.
+                if (loading || rows.any { it.pager.more && it.pager.failed == null }) Column(Modifier.padding(horizontal = edge)) {
                     repeat(3) { Bone(Modifier.padding(top = 18.dp, bottom = 10.dp).size(150.dp, 20.dp)); Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { repeat(if (wide) 7 else 3) { Bone(Modifier.size(cardW, cardW * 1.5f), 10.dp) } } }
                 } else Column(Modifier.padding(horizontal = edge, vertical = 30.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Txt(if (rows.isEmpty()) tr("The add-ons that are on have no catalogs: they give streams to titles from others, such as Cinemeta.") else tr("The add-ons didn't answer"), type.body, maxLines = 4)
-                    Box { Button(tr("Try again"), null, Look.Primary) { rows.forEach { it.pager.next() } } }
+                    Box { Button(tr("Try again"), null, Look.Primary) { again++ } }
                 }
             }
-            items(shown.size, key = { "r" + shown[it].name + shown[it].addon }) { i ->
+            // By its catalog, not its name: two of one name (an add-on added twice, set up differently) closed the app.
+            items(shown.size, key = { "r" + shown[it].key }) { i ->
                 val r = shown[i]
                 TitleRow(r.name, r.pager.items, cardW, edge, {}, pager = r.pager, onAll = { nav.push(Screen.Listing(r.name, STREMIO, r.pager)) }) { open(it) }
             }

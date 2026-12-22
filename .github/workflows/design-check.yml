@@ -1,0 +1,28 @@
+name: Design check
+on: { push: { branches: [design-check] } }
+permissions: { contents: write }
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - run: |
+          SM=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          yes | $SM --licenses > /dev/null || true
+          $SM "platforms;android-37" "platforms;android-36" > /dev/null || true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Tests
+        env: { LOOKS: /tmp/looks }
+        run: |
+          mkdir -p /tmp/looks
+          xvfb-run -a ./gradlew :shared:jvmTest --tests '*DesignTest' --tests '*PortalAnswerTest' --tests '*YouTubeControlsTest' --tests '*YouTubeMiniTest' --tests '*BannerTest' --tests '*PrefsTest' --tests '*StremioTest' --tests '*PosterTest' --tests '*NavTest' --no-daemon -Dorg.gradle.jvmargs=-Xmx8g > /tmp/looks/log.txt 2>&1; echo "exit $?" >> /tmp/looks/log.txt
+          cp -r shared/build/test-results/jvmTest /tmp/looks/xml 2>/dev/null || true
+      - name: Pictures to a branch
+        if: always()
+        run: |
+          cd /tmp/looks && git init -q -b design-shots && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" design-shots

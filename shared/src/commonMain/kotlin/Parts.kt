@@ -44,6 +44,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -312,6 +314,24 @@ private fun PosterStandIn(name: String, w: Dp, h: Dp) {
     }
 }
 
+/** The Cinema design's posters have a fine light edge, so a dark one stands clear of a dark page. */
+private fun Modifier.posterEdge(): Modifier = if (!Ink.cinema) this else drawWithContent {
+    drawContent()
+    val w = 1.dp.toPx()
+    drawRoundRect((if (Ink.light) Color.Black else Color.White).copy(alpha = .11f), Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(Ink.round.toPx()), Stroke(w))
+}
+
+/** What a row is called; in the Cinema design a mark of the accent stands before it. */
+@Composable
+fun RowName(name: String, modifier: Modifier = Modifier) {
+    val type = LocalType.current
+    if (!Ink.cinema) Txt(name, type.row, modifier)
+    else Row(modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Box(Modifier.size(4.dp, 18.dp).background(Ink.pandan, androidx.compose.foundation.shape.CircleShape))
+        Txt(name, type.row.copy(fontSize = type.row.fontSize * 1.12f), Modifier.weight(1f, fill = false))
+    }
+}
+
 /** A word on a picture's corner; amber for a copy filmed in a cinema. */
 @Composable
 private fun Tag(text: String, modifier: Modifier, warn: Boolean = false) = Txt(
@@ -334,14 +354,14 @@ fun PosterCard(t: Title, w: Dp, modifier: Modifier = Modifier, progress: Float? 
     Column(modifier.arrives().width(w)) {
         Box(Modifier.onPlaced { at[0] = it }.graphicsLayer { alpha = if (lifter?.now?.token === at) 0f else 1f }
             .pointerInput(t.key) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); store.warm(t) } }
-            .focusRequester(back).pressable(onFocus = onFocus, onLong = hold, grows = true, grown = grown, onClick = onClick)) {
-            Poster(t, w, w * tall)
+            .focusRequester(back).pressable(Ink.round, onFocus = onFocus, onLong = hold, grows = true, grown = grown, onClick = onClick).posterEdge()) {
+            Poster(t, w, w * tall, radius = Ink.round)
             if (prefs.tags) {
                 dubTag(t.dub)?.let { Tag(it, Modifier.align(Alignment.TopStart)) }
                 qualityTag(t.quality)?.let { Tag(it, Modifier.align(Alignment.TopEnd), warn = "CAM" in it) }
             }
             if (names == Names.On) Txt(t.name, type.small.copy(color = Color.White), Modifier.align(Alignment.BottomStart).width(w).drawBehind {
-                drawRoundRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))), Offset(0f, -18.dp.toPx()), Size(size.width, size.height + 18.dp.toPx()), CornerRadius(10.dp.toPx()))
+                drawRoundRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))), Offset(0f, -18.dp.toPx()), Size(size.width, size.height + 18.dp.toPx()), CornerRadius(Ink.round.toPx()))
             }.padding(start = 9.dp, end = 9.dp, top = 6.dp, bottom = 9.dp), 2)
             if (progress != null) Box(Modifier.align(Alignment.BottomStart).padding(8.dp).width(w - 16.dp).height(4.dp).drawWithContent {
                 val r = CornerRadius(size.height / 2)
@@ -551,9 +571,10 @@ fun TitleRow(name: String, items: List<Title>, cardW: Dp, edge: Dp, onFocus: (Ti
     Arrives(on = { it?.first(name) == true }) {
     Column(Modifier.padding(bottom = 22.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = edge, end = edge, bottom = 10.dp).height(32.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Txt(said(name), type.row, Modifier.weight(1f))
+            RowName(said(name), Modifier.weight(1f))
             // At the right edge, so a remote moving up and down the rows passes it by.
-            if (onAll != null) Row(Modifier.pressable(16.dp, onClick = onAll).padding(horizontal = 10.dp, vertical = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) { Txt(tr("View more"), type.small); Icon(Icons.forward, 14.dp, Ink.mute) }
+            if (onAll != null && Ink.cinema) { val more = tr("View more"); Box(Modifier.semantics { contentDescription = more }.pressable(16.dp, onClick = onAll).size(32.dp).background(Ink.raised, androidx.compose.foundation.shape.CircleShape), Alignment.Center) { Icon(Icons.forward, 15.dp) } }
+            else if (onAll != null) Row(Modifier.pressable(16.dp, onClick = onAll).padding(horizontal = 10.dp, vertical = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) { Txt(tr("View more"), type.small); Icon(Icons.forward, 14.dp, Ink.mute) }
         }
         // A row of one source's titles is as big as that source's are.
         val one = items.firstOrNull()?.source?.takeIf { s -> items.all { it.source == s } }; val cardW = cardW * sourceScale(one)
@@ -566,7 +587,7 @@ fun TitleRow(name: String, items: List<Title>, cardW: Dp, edge: Dp, onFocus: (Ti
                 val t = items[i]
                 PosterCard(t, w, (if (i == 0 && first != null) Modifier.focusRequester(first) else Modifier).then(if (back != null && back.first == name + t.key) Modifier.focusRequester(back.second) else Modifier), progress?.invoke(t), { onFocus(t) }, onLong?.let { { it(t) } }, note?.invoke(t), tall) { onOpen(t) }
             }
-            if (pager != null && pager.more) item(key = " more", contentType = 1) { Bone(Modifier.size(w, w * tall), 10.dp) }
+            if (pager != null && pager.more) item(key = " more", contentType = 1) { Bone(Modifier.size(w, w * tall), Ink.round) }
         } } }
     }
     }
@@ -659,9 +680,9 @@ fun WatchCard(p: Progress, w: Dp, now: Long, modifier: Modifier = Modifier, onFo
     // Under the mouse or a remote it grows a little, as a poster does, and the words beneath move down with it.
     val grown = remember { androidx.compose.animation.core.Animatable(0f) }
     Column(modifier.width(w)) {
-        Box(Modifier.pressable(12.dp, onFocus = onFocus, onLong = onLong, grows = true, grown = grown, onClick = onClick)) {
+        Box(Modifier.pressable(if (Ink.cinema) Ink.round else 12.dp, onFocus = onFocus, onLong = onLong, grows = true, grown = grown, onClick = onClick).posterEdge()) {
             // A poster is tall: the episode's wide picture would be cut to a strip of it.
-            Poster(p.title, w, h, url = if (posters) p.title.poster ?: p.art else if (backdrops) p.backdrop ?: p.art ?: p.title.poster else p.art ?: p.title.poster, radius = if (posters) 10.dp else 12.dp)
+            Poster(p.title, w, h, url = if (posters) p.title.poster ?: p.art else if (backdrops) p.backdrop ?: p.art ?: p.title.poster else p.art ?: p.title.poster, radius = if (Ink.cinema) Ink.round else if (posters) 10.dp else 12.dp)
             // On a narrow poster it keeps within it, a long word cut rather than over the edge.
             if (p.newEpisode || p.caughtUp) Box(
                 Modifier.align(Alignment.TopStart).padding(if (posters) 6.dp else 8.dp).widthIn(max = w - if (posters) 12.dp else 16.dp).background(if (p.newEpisode) Ink.pandan else Color(0xD9000000), RoundedCornerShape(9.dp)).padding(horizontal = if (posters) 7.dp else 9.dp, vertical = 4.dp),
@@ -721,7 +742,7 @@ fun Margins(before: Dp, after: Dp, content: @Composable () -> Unit) {
 fun CategoryTile(name: String, label: String = name, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val type = LocalType.current
     val mark = remember(label, Labels.meant) { markOf(label) }
-    val round = RoundedCornerShape(16.dp); val badge = RoundedCornerShape(11.dp)
+    val round = RoundedCornerShape(if (Ink.cinema) 28.dp else 16.dp); val badge = RoundedCornerShape(if (Ink.cinema) 19.dp else 11.dp)
     // As wide as its name: names run from two characters to three words.
     Row(modifier.pressable(16.dp, onClick = onClick).height(56.dp).widthIn(min = 120.dp)
         .background(Ink.raised, round)

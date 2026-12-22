@@ -28,3 +28,10 @@ internal fun watchSwipe(distance: Float, threshold: Float, fullscreen: Boolean, 
     distance >= threshold && canMinimize -> WatchSwipe.Minimize
     else -> WatchSwipe.None
 }
+
+/** What a swipe up or down sets, full screen: the left third and the right third as chosen in Settings, Player; the middle is the page's own. */
+internal fun sideSwipe(x: Float, width: Int, left: Swipe, right: Swipe): Swipe = when {
+    x < width / 3f -> left
+    x > width * 2 / 3f -> right
+    else -> Swipe.None
+}

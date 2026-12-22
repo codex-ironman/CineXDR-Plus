@@ -290,7 +290,7 @@ fun App(store: Store) {
     // The player is dark: its words lie on the video.
     val dark = androidx.compose.foundation.isSystemInDarkTheme(); val night = nav.stack.lastOrNull() is Screen.Play
     val look = nav.peek?.let { (r, a) -> store.prefs.copy(room = r, accent = a) } ?: store.prefs
-    remember(look.room, look.accent, dark, night, store.prefs.hideStatusBar) { Ink.use(look, dark, night); store.platform.bars(Ink.light, store.prefs.hideStatusBar) }
+    remember(look.room, look.accent, look.design, dark, night, store.prefs.hideStatusBar) { Ink.use(look, dark, night); store.platform.bars(Ink.light, store.prefs.hideStatusBar) }
     CompositionLocalProvider(LocalStore provides store, LocalType provides rememberType(store.platform.hasWindow), LocalLifter provides nav.lifter) {
         // One opaque layer per screen: each paints its own ground, and nothing is painted beneath it.
         BoxWithConstraints((if (store.ready) Modifier.fillMaxSize() else Modifier.fillMaxSize().ground()).onPreviewKeyEvent { k ->
@@ -369,6 +369,9 @@ fun App(store: Store) {
                         }.apply { targetContentZIndex = if (deeper) 1f else 0f }
                     }, contentKey = { (t, d) -> "$d:" + (t?.let { it::class.simpleName } ?: "tabs") }) { Arrives(on = { deeper }) { page(it.first, it.second) } }
                 }
+                // What scrolls under the time and battery goes dark there, on the pages with nothing of their own at the top.
+                if (!store.prefs.hideStatusBar && (if (top == null) nav.tab == Tab.Settings || nav.tab == Tab.Search || nav.tab == Tab.Music || nav.tab == Tab.YouTube || nav.tab == Tab.Home && store.prefs.mediaNow.ownPage
+                        else top is Screen.Setting || top is Screen.Extensions || top is Screen.StremioAddons || top is Screen.InList || top is Screen.SourceSettings || top is Screen.PlayLink)) BarShade()
                 // Keep one player and one surface while the watch page shrinks over the feed.
                 (watch ?: nav.mini)?.let { video ->
                     key(video) {
@@ -495,9 +498,20 @@ private fun UpdateCapsule(updates: Updates, release: Release, modifier: Modifier
     }
 }
 
+/** The page's own ground behind the system's signs, gone softly beneath them. */
+@Composable
+private fun BarShade() {
+    val h = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    if (h <= 0.dp) return
+    Box(Modifier.fillMaxWidth().height(h + 10.dp).drawBehind {
+        val a = if (Ink.glass) .82f else .97f
+        drawRect(Brush.verticalGradient(0f to Ink.base.copy(alpha = a), h.toPx() / size.height to Ink.base.copy(alpha = a), 1f to Ink.base.copy(alpha = 0f)))
+    })
+}
+
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun Tabs(nav: Nav, wide: Boolean, kept: SaveableStateHolder) {
+internal fun Tabs(nav: Nav, wide: Boolean, kept: SaveableStateHolder) {
     val store = LocalStore.current
     val light = rememberAmbient {
         val t = if (nav.tab == Tab.Home || nav.tab == Tab.Explore) nav.lead else null
@@ -641,7 +655,7 @@ private fun BoxScope.TabDock(dock: Dock, small: Boolean, tabs: List<Tab>, nav: N
     fun go(t: Tab) { if (t == Tab.Home) nav.homeButton() else { if (t == Tab.Search && nav.tab != t) nav.searchHere = false; nav.mediaOpen = false; nav.tab = t } }
     val place = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)
     val classic = dock == Dock.Classic
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(if (Ink.cinema) 28.dp else 24.dp)
     val named = dock == Dock.Expanded
     val open = tabs.firstOrNull { on(it) } ?: tabs[0]
     // Where each tab lies in the dock, for the glass under the open one to slide to.
@@ -656,7 +670,7 @@ private fun BoxScope.TabDock(dock: Dock, small: Boolean, tabs: List<Tab>, nav: N
     }
     val l = Ink.light
     Row(
-        place.then(if (named) Modifier.padding(horizontal = 16.dp).widthIn(max = 520.dp).fillMaxWidth() else Modifier).animateContentSize().then(if (classic) Modifier.background(Ink.panel, shape) else Modifier.glassy(shape)).padding(4.dp)
+        place.then(if (named) Modifier.padding(horizontal = 16.dp).widthIn(max = 520.dp).fillMaxWidth() else Modifier).animateContentSize().then(if (classic) Modifier.background(Ink.panel, shape) else Modifier.glassy(shape)).then(if (classic && Ink.cinema) Modifier.border(1.dp, Color.White.copy(alpha = if (l) .7f else .09f), shape).padding(2.dp) else Modifier).padding(4.dp)
             .drawBehind { if (placed && classic) drawRoundRect(Ink.pandan, Offset(x.value, 0f), Size(w.value, size.height), CornerRadius(minOf(w.value, size.height) / 2))
             else if (placed) {
                 val r = CornerRadius(minOf(w.value, size.height) / 2)
@@ -669,9 +683,25 @@ private fun BoxScope.TabDock(dock: Dock, small: Boolean, tabs: List<Tab>, nav: N
         val at = { t: Tab -> Modifier.onPlaced { c -> spots[t] = c.positionInParent().x to c.size.width.toFloat() }.then(if (t == Tab.Home) swipe else Modifier) }
         val held = { t: Tab -> if (t == Tab.Home) ({ nav.homeButton(held = true) }) else null }
         // Small: the tab that is open, and a touch brings the rest back.
-        if (classic) for (t in tabs) RailItem(t, on(t), at(t), pill = !placed, onLong = held(t)) { go(t) }
+        if (classic && Ink.cinema) for (t in tabs) CapsuleTab(t, on(t), tabs.size, at(t), held(t)) { go(t) }
+        else if (classic) for (t in tabs) RailItem(t, on(t), at(t), pill = !placed, onLong = held(t)) { go(t) }
         else if (dock == Dock.Adaptive && small) GlassTab(open, true, false, at(open), held(open)) { grow() }
         else for (t in tabs) GlassTab(t, on(t), named, at(t).then(if (named) Modifier.weight(1f) else Modifier), held(t)) { go(t) }
+    }
+}
+
+/** The Cinema design's tab: the open one opens out into a capsule with its name, the others are their pictures alone. */
+@Composable
+private fun CapsuleTab(t: Tab, on: Boolean, of: Int, modifier: Modifier, onLong: (() -> Unit)?, onClick: () -> Unit) {
+    val ink by androidx.compose.animation.animateColorAsState(if (on) Ink.on else Ink.ivory.copy(alpha = .8f), androidx.compose.animation.core.tween(220))
+    // Seven of them have to fit across a narrow phone, name and all.
+    val many = of >= 7
+    Box(modifier.pressable(22.dp, onLong = onLong, onClick = onClick), Alignment.Center) {
+        Row(Modifier.height(44.dp).widthIn(min = if (many) 37.dp else 44.dp).padding(horizontal = if (on) 12.dp else 0.dp), Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+            TabIcon(t, 19.dp, ink)
+            if (on) Txt(tabLabel(t), LocalType.current.small.copy(color = ink, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), Modifier.widthIn(max = if (many) 58.dp else 92.dp))
+        }
+        if (t == Tab.Library && LocalStore.current.downloads.running.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 6.dp).size(7.dp).background(if (on) Ink.on else Ink.pandan, androidx.compose.foundation.shape.CircleShape))
     }
 }
 

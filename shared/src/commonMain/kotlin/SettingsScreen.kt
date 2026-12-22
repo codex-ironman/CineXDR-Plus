@@ -122,7 +122,7 @@ fun SettingsScreen(nav: Nav) {
 
 /** A line in a group: a little apart from the one above, and over its neighbours while in focus or under the mouse, so the ring around it shows whole. */
 @Composable
-private fun Modifier.lineOf(e: End): Modifier = padding(top = if (e == End.Middle || e == End.Last) 2.dp else 0.dp).overNeighboursWhenLit()
+private fun Modifier.lineOf(e: End): Modifier = padding(top = if (e == End.Middle || e == End.Last) (if (Ink.cinema) 7.dp else 2.dp) else 0.dp).overNeighboursWhenLit()
 
 /** The lines of one group, each told where it lies in it. */
 private class Lines { val lines = mutableListOf<@Composable (End) -> Unit>(); fun row(content: @Composable (End) -> Unit) { lines += content } }
@@ -137,9 +137,9 @@ private fun LazyListScope.group(name: String, build: Lines.() -> Unit) {
 @Composable
 private fun SettingLine(icon: ImageVector, hue: Color, name: String, e: End, value: String? = null, note: String? = null, on: Boolean = false, arrow: Boolean = true, end: ImageVector? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val type = LocalType.current
-    Row(Modifier.lineOf(e).then(modifier).fillMaxWidth().pressable(14.dp, inside = e.shape, onClick = onClick).background(Ink.raised, e.shape).padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+    Row(Modifier.lineOf(e).then(modifier).fillMaxWidth().pressable(14.dp, inside = e.shape, onClick = onClick).background(Ink.raised, e.shape).padding(start = if (Ink.cinema) 9.dp else 12.dp, end = if (Ink.cinema) 18.dp else 14.dp, top = if (Ink.cinema) 8.dp else 12.dp, bottom = if (Ink.cinema) 8.dp else 12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         HueTile(icon, hue)
-        Column(Modifier.weight(1f)) { Txt(name, type.label); if (note != null) Txt(note, type.small, Modifier.padding(top = 2.dp), if (LocalWide.current) 1 else 2) }
+        Column(Modifier.weight(1f)) { Txt(name, type.label); if (note != null) Txt(note, type.small, Modifier.padding(top = 2.dp), if (LocalWide.current || Ink.cinema) 1 else 2) }
         if (!arrow && end == null && (value == tr("On") || value == tr("Off"))) Toggle(value == tr("On"))
         else if (value != null) Txt(value, type.small.copy(color = if (on) Ink.pandan else Ink.mute), Modifier.widthIn(max = 150.dp), 1)
         if (end != null) Icon(end, 17.dp, Ink.mute) else if (arrow) Icon(Icons.forward, 16.dp, Ink.mute)
@@ -347,8 +347,10 @@ fun SettingPage(page: Part, nav: Nav) {
                     } }
             }
             Part.Appearance -> {
+                    heading(tr("Design"))
+                    choice(tr("Design"), Design.entries, p.design, { it.label }, Modifier.focusRequester(first), about = tr("Cinema has rounder posters, a floating banner, a tab bar that names the open tab, and settings in capsules. Colours stay as chosen.")) { x -> store.setPrefs { it.copy(design = x) } }
                     heading(tr("Colours"))
-                    choice(tr("Theme"), Room.entries, p.room, { it.label }, Modifier.focusRequester(first)) { x -> store.setPrefs { it.copy(room = x, accent = if (x == Room.Pink && it.accent == Accent.Lime) Accent.Pink else it.accent) } }
+                    choice(tr("Theme"), Room.entries, p.room, { it.label }) { x -> store.setPrefs { it.copy(room = x, accent = if (x == Room.Pink && it.accent == Accent.Lime) Accent.Pink else it.accent) } }
                     choice(tr("Colour"), Accent.entries, p.accent, { it.label }) { x -> store.setPrefs { it.copy(accent = x) } }
                     // Now Playing's look: the cover edge to edge, or a hologram (in the theme's colours) around it, moving with the music.
                     choice(tr("Music player"), listOf<HoloStyle?>(null) + HoloStyle.entries, if (p.hologram) HoloStyle.of(p.hologramStyle) else null,

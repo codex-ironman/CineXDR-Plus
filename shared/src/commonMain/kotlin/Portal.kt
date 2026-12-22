@@ -79,14 +79,22 @@ class Portal(private val store: Store) {
         discoverPassword = kept.discover
         while (!store.ready) delay(50)
         val token = platform.secret("portal-token")
-        if (token.isNullOrEmpty()) { state = State.Out; return@launch }
-        session = sha256(token)
-        grants = platform.secret("portal-discover").orEmpty().lineSequence().filter { it.length == 64 }.toSet()
-        // Signed in before: the app opens at once, and the account is checked behind it.
-        if (kept.user.isNotEmpty()) { user = kept.user; expires = kept.expires; state = State.In }
-        check(first = true)
-        while (true) { delay(15 * 60_000L); if (state == State.In) check(first = false) }
+        if (token.isNullOrEmpty()) state = State.Out
+        else {
+            session = sha256(token)
+            grants = platform.secret("portal-discover").orEmpty().lineSequence().filter { it.length == 64 }.toSet()
+            // Signed in before: the app opens at once, and the account is checked behind it.
+            if (kept.user.isNotEmpty()) { user = kept.user; expires = kept.expires; state = State.In }
+            check()
+        }
+        // One who signs in only now is looked at every so often too. Shut out for want of an answer, sooner: it opens again by itself.
+        while (true) {
+            delay(if (unanswered) 60_000L else 15 * 60_000L)
+            if (state == State.In || unanswered) check()
+        }
     }
+    /** Shut because the portal couldn't be asked, not because it said no: the sign-in is kept. */
+    private var unanswered = false
 
     private fun url(path: String) = PORTAL_URL.trimEnd('/') + path
 
@@ -102,6 +110,7 @@ class Portal(private val store: Store) {
             clearGrants()
             session = sha256(token)
             platform.keepSecret("portal-token", token)
+            unanswered = false
             o["config"]?.jsonObject?.let { apply(it) }
             state = State.In
         } catch (e: CancellationException) { throw e } catch (_: Throwable) { message = tr("The server didn't answer. Check the internet and try again") }
@@ -109,6 +118,7 @@ class Portal(private val store: Store) {
     }
 
     fun logout(why: String? = null) = store.scope.launch {
+        unanswered = false
         session = ""
         platform.keepSecret("portal-token", null)
         clearGrants()
@@ -116,18 +126,23 @@ class Portal(private val store: Store) {
     }
 
     /** Asks the portal whether this ID may still be used, and for what it should have. */
-    suspend fun check(first: Boolean) {
+    suspend fun check() {
         val token = platform.secret("portal-token") ?: return run { state = State.Out }
         val a = try { withTimeout(25_000) { platform.send(url("/api/app/config"), mapOf("Authorization" to "Bearer $token", "X-Device" to device()), null) } }
             catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-        if (a == null || a.code >= 500) {
+        val o = a?.let { runCatching { lax.parseToJsonElement(it.text).jsonObject }.getOrNull() }
+        // Signed out only by the portal's own word. A Wi-Fi's sign-in page, a busy server or a page of someone else's in
+        // its place says nothing about the ID.
+        if (a != null && portalRefused(a.code, o)) { logout(o?.str("error") ?: tr("Signed out")); return }
+        if (a == null || !a.ok || o == null || o["user"] !is JsonObject) {
             // Offline: allowed while the ID's time lasts, for up to three days since it was last checked.
-            val ok = (kept.expires == 0L || kept.expires > platform.now()) && platform.now() - kept.checked < 3 * 86_400_000L && kept.user.isNotEmpty()
-            if (ok) { user = kept.user; expires = kept.expires; state = State.In } else if (first && state != State.In) { message = tr("The server didn't answer. Check the internet and try again"); state = State.Out }
+            if (portalAllowsOffline(kept.user, kept.expires, kept.checked, platform.now())) { user = kept.user; expires = kept.expires; unanswered = false; state = State.In }
+            else { unanswered = true; message = tr("The server didn't answer. Check the internet and try again"); state = State.Out }
             return
         }
-        val o = runCatching { lax.parseToJsonElement(a.text).jsonObject }.getOrNull()
-        if (!a.ok || o == null) { logout(o?.get("error")?.jsonPrimitive?.contentOrNull ?: tr("Signed out")); return }
+        // Signed out while it was asked: stays so.
+        if (platform.secret("portal-token") != token) return
+        unanswered = false
         apply(o)
         state = State.In
     }
@@ -202,6 +217,14 @@ class Portal(private val store: Store) {
         keep(Kept(user, expires, platform.now(), repoMap, addonMap, discoverPassword, kept.mine))
     }
 }
+
+/** Whether the portal itself says this sign-in is over: its own answer, with its own error in it. */
+internal fun portalRefused(code: Int, answer: JsonObject?): Boolean =
+    (code == 401 || code == 403) && (answer?.get("error") as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true
+
+/** Without an answer: while the ID's time lasts, for three days since it was last checked. */
+internal fun portalAllowsOffline(user: String, expires: Long, checked: Long, now: Long): Boolean =
+    user.isNotEmpty() && (expires == 0L || expires > now) && now - checked < 3 * 86_400_000L
 
 /** Sign in with the ID and password the admin gave: nothing else of the app opens before. */
 @Composable

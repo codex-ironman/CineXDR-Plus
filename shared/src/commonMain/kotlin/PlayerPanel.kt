@@ -344,7 +344,7 @@ fun Pick(text: String, on: Boolean, value: String? = null, note: String? = null,
     // In a group of settings: its place there gives its corners, and on or off is a switch, where a touch turns it rather than opens a page.
     val end = LocalEnd.current
     val toggle = end != null && icon == null && (value == tr("On") || value == tr("Off"))
-    Row(modifier.fillMaxWidth().pressable(14.dp, inside = end?.shape, onClick = onClick).background(if (on && value == null) Ink.line else Ink.raised, end?.shape ?: RoundedCornerShape(14.dp)).padding(horizontal = if (end != null) 16.dp else 14.dp, vertical = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().pressable(14.dp, inside = end?.shape, onClick = onClick).background(if (on && value == null) Ink.line else Ink.raised, end?.shape ?: RoundedCornerShape(14.dp)).padding(horizontal = if (end != null) (if (Ink.cinema) 20.dp else 16.dp) else 14.dp, vertical = if (end != null && Ink.cinema) 12.dp else 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Txt(text, type.label, maxLines = 2); if (note != null) Txt(note, type.small, Modifier.padding(top = 2.dp), if (LocalWide.current) 1 else 3) }
         if (toggle) Toggle(value == tr("On"))
         // In Settings, what it is set to is a pill: one that is on, in the accent.

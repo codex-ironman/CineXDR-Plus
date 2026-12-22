@@ -309,6 +309,7 @@ fun YouTubeScreen(nav: Nav) {
     }
     var endpoint by remember(asked, google.sessionRevision, store.saved.profile) { mutableStateOf("search") }
     var feedNote by remember(asked, google.sessionRevision, store.saved.profile) { mutableStateOf<String?>(null) }
+    var feedSignedOut by remember(asked, google.sessionRevision, store.saved.profile) { mutableStateOf(false) }
     var again by remember { mutableIntStateOf(0) }
     // Reads whether the person is signed in, and their picture.
     LaunchedEffect(Unit) { runCatching { google.loadAccount() } }
@@ -341,6 +342,7 @@ fun YouTubeScreen(nav: Nav) {
                 store.notice = tr("Your feed couldn't be read ({1})", yt.lastError ?: tr("empty"))
                 return@LaunchedEffect
             }
+            feedSignedOut = personal && f.loggedOut == true
             feedNote = when {
                 !personal -> null
                 f.loggedOut == true -> tr("YouTube didn't accept your Google sign-in, so this isn't your own feed. Sign out and sign in again.")
@@ -499,7 +501,7 @@ fun YouTubeScreen(nav: Nav) {
             feedNote?.let { n -> item(key = "note", span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.padding(horizontal = 12.dp).background(Ink.raised, RoundedCornerShape(12.dp)).padding(12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     Txt(n, type.small, Modifier.weight(1f), 3)
-                    if (n.contains("sign", true) || (asked == "@subs" && yt.lastError in listOf("HTTP 401", "HTTP 403", tr("Sign in again")))) Box(Modifier.pressable(14.dp) { scope.launch { google.signOut(); if (google.signIn()) again++ } }.background(Ink.pandan, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) { Txt(tr("Sign in again"), type.small.copy(color = Ink.on)) }
+                    if (feedSignedOut || (asked == "@subs" && yt.lastError in listOf("HTTP 401", "HTTP 403", tr("Sign in again")))) Box(Modifier.pressable(14.dp) { scope.launch { google.signOut(); if (google.signIn()) again++ } }.background(Ink.pandan, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) { Txt(tr("Sign in again"), type.small.copy(color = Ink.on)) }
                 }
             } }
             if (list == null) items(6) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -569,9 +571,11 @@ internal fun Modifier.warmsYouTube(id: String): Modifier {
 @Composable
 internal fun VideoCard(v: YouTubeVideo, wide: Boolean, onChannel: (() -> Unit)? = null, onClick: () -> Unit) {
     val type = LocalType.current
-    Column(Modifier.fillMaxWidth().warmsYouTube(v.id).pressable(if (wide) 14.dp else 0.dp, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16 / 9f)) {
-            BoxWithConstraints(Modifier.fillMaxSize()) { Poster(youTubeTitle(v), maxWidth, maxHeight, Modifier, v.art, if (wide) 14.dp else 0.dp) }
+    // Edge to edge on a phone, as YouTube's own; a card in the Cinema design.
+    val card = Ink.cinema && !wide; val round = if (card) Ink.round else if (wide) 14.dp else 0.dp
+    Column(Modifier.fillMaxWidth().warmsYouTube(v.id).pressable(round, onClick = onClick)) {
+        Box(Modifier.padding(horizontal = if (card) 12.dp else 0.dp).fillMaxWidth().aspectRatio(16 / 9f)) {
+            BoxWithConstraints(Modifier.fillMaxSize()) { Poster(youTubeTitle(v), maxWidth, maxHeight, Modifier, v.art, round) }
             val tag = if (v.live) tr("LIVE") else v.length
             if (tag != null) Txt(tag, type.small.copy(color = Color.White, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), Modifier.align(Alignment.BottomEnd).padding(8.dp)
                 .background(if (v.live) Color(0xFFCC0000) else Color.Black.copy(alpha = .8f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
