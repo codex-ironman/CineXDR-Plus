@@ -73,6 +73,10 @@ interface MusicSource {
     suspend fun played(t: Song) {}
     /** Its words, as the source has them (an LRC, or plain lines); null where it has none. */
     suspend fun lyrics(t: Song): String? = null
+    /** Where [t]'s sound is YouTube Music's, asked for by this device: who to ask, and the song as it knows it. Null for all else. */
+    suspend fun onYouTube(t: Song): Pair<YouTubeMusic, Song>? = null
+    /** A song YouTube Music gave (its radio), as this source names it. */
+    fun ofYouTube(t: Song): Song = t
 }
 
 /** The sources there are: the built-in ones, the person's servers, and any added from a list. */
@@ -97,7 +101,7 @@ class MusicSources(private val platform: Platform, private val servers: () -> Li
     private suspend fun subsonic(s: MediaServer): Subsonic {
         val secret = platform.secret("server-${s.id}").orEmpty()
         made[s.id]?.takeIf { it.first == secret + s.hashCode() }?.let { return it.second }
-        return Subsonic(platform, s.name, s.address, s.user, secret, Subsonic.idOf(s)).also { made[s.id] = (secret + s.hashCode()) to it }
+        return Subsonic(platform, s.name, s.address, s.user, secret, Subsonic.idOf(s), youtube).also { made[s.id] = (secret + s.hashCode()) to it }
     }
 }
 

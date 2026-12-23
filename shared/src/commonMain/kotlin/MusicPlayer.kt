@@ -201,12 +201,13 @@ class MusicPlayer(
     private var extending: Job? = null
     private fun extend(s: Song) {
         // The song after this one, asked for now, so it starts at once.
-        queue.songs.getOrNull(queue.at + 1)?.let { n -> scope.launch { (source(n.source) as? YouTubeMusic)?.warm(n) } }
+        queue.songs.getOrNull(queue.at + 1)?.let { n -> scope.launch { source(n.source)?.onYouTube(n)?.let { (yt, song) -> yt.warm(song) } } }
         if (queue.at < queue.songs.size - 1 || queue.repeat != Repeat.Off || extending?.isActive == true) return
         extending = scope.launch {
-            val yt = source(s.source) as? YouTubeMusic ?: return@launch
+            val from = source(s.source) ?: return@launch
+            val (yt, song) = from.onYouTube(s) ?: return@launch
             val have = queue.songs.map { it.id }.toSet()
-            val more = yt.upNext(s).filter { it.id !in have }.take(25)
+            val more = yt.upNext(song).map(from::ofYouTube).filter { it.id !in have }.take(25)
             if (queue.now == s && more.isNotEmpty()) queue.songs.addAll(more)
         }
     }
@@ -263,14 +264,14 @@ class MusicPlayer(
     private suspend fun onFailed(why: String?) {
         val s = queue.now
         // The player couldn't play what YouTube gave: asked again another way, from where it stopped, before giving up on it.
-        val yt = s?.let { source(it.source) } as? YouTubeMusic
-        if (why == null && s != null && yt != null && retrying != s.id + ":" + queue.at) {
+        val yt = if (why == null && s != null) source(s.source)?.onYouTube(s) else null
+        if (s != null && yt != null && retrying != s.id + ":" + queue.at) {
             retrying = s.id + ":" + queue.at
             val at = positionMs; val a = audio ?: return
             buffering = true
             job?.cancel()
             job = scope.launch {
-                val st = yt.fallback(s)
+                val st = yt.first.fallback(yt.second)
                 if (st == null || queue.now != s) { if (queue.now == s) { retrying = null; onFailed(tr("This song can't be played now")) }; return@launch }
                 a.open(st, at, s.live, about(s, at, true)); retrying = null; ready()
             }

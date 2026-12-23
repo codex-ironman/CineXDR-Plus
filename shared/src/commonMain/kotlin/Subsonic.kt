@@ -8,13 +8,19 @@ import kotlinx.serialization.json.*
  * The person's own Subsonic or OpenSubsonic server (Navidrome, Airsonic, Gonic and the like), signed in with a name and
  * password as Jellyfin is. Each ask carries the name and a token (md5 of the password and a salt), not the password; a
  * server that can't check tokens (one signing in through LDAP) is asked with the password in hex instead, as the API says.
+ * One whose songs are YouTube Music's (ytmusic-subsonic) gives their names and lists; their sound is asked of YouTube by this device ([youtube]).
  */
-class Subsonic(private val platform: Platform, override val name: String, address: String, private val user: String, private val password: String, override val id: String) : MusicSource {
+class Subsonic(private val platform: Platform, override val name: String, address: String, private val user: String, private val password: String, override val id: String, private val youtube: YouTubeMusic? = null) : MusicSource {
     private val base = address.trimEnd('/').let { if ("://" in it) it else "https://$it" }
     private var plain = false
+    /** What the server calls itself, once it has answered. */
+    private var type: String? = null
     companion object {
         const val VERSION = "1.16.1"
         fun idOf(s: MediaServer) = "subsonic:${s.id}"
+        /** The server that is YouTube Music, and how it names a video's song. */
+        private const val YOUTUBE_SERVER = "ytmusic-subsonic"
+        private val youTubeSong = Regex("tr-([A-Za-z0-9_-]{11})")
     }
 
     private fun auth(): String {
@@ -29,6 +35,7 @@ class Subsonic(private val platform: Platform, override val name: String, addres
         val a = try { platform.send(address(method, query), mapOf("Accept" to "application/json"), null, "GET") } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { throw MusicError(tr("{1} can't be reached. Is the address right, and is this device on the same network?", base)) }
         if (!a.ok) throw MusicError(tr("{1} answered with an error ({2})", name, a.code))
         val o = runCatching { Json.parseToJsonElement(a.text).jsonObject["subsonic-response"] as JsonObject }.getOrNull() ?: throw MusicError(tr("That isn't a Subsonic server"))
+        o.musicText("type")?.let { type = it }
         if (o.musicText("status") != "ok") {
             val code = o.jObj("error")?.jInt("code")
             // Tokens not taken here: the password in hex instead, once.
@@ -100,8 +107,17 @@ class Subsonic(private val platform: Platform, override val name: String, addres
         MusicKind.Stations -> throw MusicError(tr("The source failed"))
     }
 
-    override suspend fun stream(t: Song) = MusicStream(address("stream", "id=${encodePart(t.id)}"))
-    override suspend fun keep(t: Song) = MusicStream(address("download", "id=${encodePart(t.id)}"))
+    override suspend fun onYouTube(t: Song): Pair<YouTubeMusic, Song>? {
+        val yt = youtube ?: return null
+        val video = youTubeSong.matchEntire(t.id)?.groupValues?.get(1) ?: return null
+        // A queue kept from before: the server hasn't said what it is yet.
+        if (type == null) try { ask("ping") } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
+        return if (type == YOUTUBE_SERVER) yt to t.copy(id = video, source = yt.id) else null
+    }
+    override fun ofYouTube(t: Song) = t.copy(id = "tr-" + t.id, source = id, artistId = t.artistId?.let { "ar-$it" }, albumId = t.albumId?.let { "al-$it" })
+
+    override suspend fun stream(t: Song) = onYouTube(t)?.let { (yt, s) -> yt.stream(s) } ?: MusicStream(address("stream", "id=${encodePart(t.id)}"))
+    override suspend fun keep(t: Song) = onYouTube(t)?.let { (yt, s) -> yt.stream(s) } ?: MusicStream(address("download", "id=${encodePart(t.id)}"))
     override suspend fun played(t: Song) { runCatching { ask("scrobble", "id=${encodePart(t.id)}&submission=true") } }
 
     /** OpenSubsonic's lyrics by song, timed where the server has them; else the old getLyrics by name. As LRC, or plain lines. */

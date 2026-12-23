@@ -54,6 +54,7 @@ private val tally = Regex("(?i)^[\\d.,]+[KMB]? (plays|views|subscribers|monthly 
 class YouTubeMusic(private val platform: Platform, private val region: () -> String? = { null }) : MusicSource {
     override val id = "ytmusic"
     override val name = "YouTube Music"
+    override suspend fun onYouTube(t: Song) = this to t
 
     private var visitor: String? = null
 
